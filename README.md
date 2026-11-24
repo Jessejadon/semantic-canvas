@@ -7,7 +7,7 @@ Built with [Nuxt 4](https://nuxt.com) (Vue 3 + TypeScript).
 ## Requirements
 
 - Node.js 26 LTS (see `.nvmrc`)
-- pnpm 10+
+- pnpm 12+
 
 ## Setup
 
