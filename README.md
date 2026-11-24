@@ -6,18 +6,19 @@ Built with [Nuxt 4](https://nuxt.com) (Vue 3 + TypeScript).
 
 ## Requirements
 
-- Node.js 22.21+ or 24.11+ LTS (see `.nvmrc`)
+- Node.js 26 LTS (see `.nvmrc`)
+- pnpm 10+
 
 ## Setup
 
 ```bash
-npm install
-npm run dev        # http://localhost:3000
+pnpm install
+pnpm dev            # http://localhost:3000
 ```
 
 ## Production
 
 ```bash
-npm run build
-npm run preview
+pnpm build
+pnpm preview
 ```
