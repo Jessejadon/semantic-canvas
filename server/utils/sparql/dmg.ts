@@ -111,6 +111,45 @@ LIMIT ${Math.min(Math.max(limit, 1), 100)}`)
   return rows.map(row => ({ id: row.work!, title: row.t ?? row.work!, maker: row.maker }))
 }
 
+// ---------------------------------------------------------------- random work
+
+/** The works a random pick chooses from: stable DMG work IDs that have a title. */
+const titledWorks = (graph: string) => `
+    SELECT DISTINCT ?work WHERE {
+      GRAPH <${graph}> {
+        ?version dct:isVersionOf ?work ; crm:P102_has_title [] .
+        FILTER(STRSTARTS(STR(?work), "${WORK_PREFIX}"))
+      }
+    }`
+
+/** Number of titled DMG works (5,923 on 2026-12-05). */
+export async function countWorks(cfg: DmgConfig): Promise<number> {
+  const rows = await select(cfg, new QueryLog(), `SELECT (COUNT(*) AS ?n) WHERE { ${titledWorks(cfg.graph)} }`)
+  return Number(rows[0]?.n ?? 0)
+}
+
+/**
+ * The work at a position in the IRI-sorted list of titled works. A random position gives a random work.
+ * (Not ORDER BY RAND(): stad.gent's cache server could answer an identical query with the same "random" work.)
+ */
+export async function workAtOffset(cfg: DmgConfig, offset: number): Promise<WorkSearchResult | null> {
+  const rows = await select(cfg, new QueryLog(), `
+SELECT ?work (SAMPLE(?title) AS ?t) (SAMPLE(?makerLabel) AS ?maker) WHERE {
+  { ${titledWorks(cfg.graph)}
+    ORDER BY ?work
+    OFFSET ${Math.max(0, Math.floor(offset))}
+    LIMIT 1
+  }
+  GRAPH <${cfg.graph}> {
+    ?version dct:isVersionOf ?work ; crm:P102_has_title ?title .
+    OPTIONAL { ?version ${DMG_HOP_PATHS.maker}/rdfs:label ?makerLabel }
+  }
+}
+GROUP BY ?work`)
+  const row = rows[0]
+  return row ? { id: row.work!, title: row.t ?? row.work!, maker: row.maker } : null
+}
+
 // ---------------------------------------------------------------- labels and hubs
 
 /** Labels for DMG works (title), agents (rdfs:label) and AAT/TGN concepts (skos:prefLabel / rdfs:label). */

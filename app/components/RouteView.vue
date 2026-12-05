@@ -59,7 +59,8 @@ const usedFallback = computed(() => props.route.stats.endpoints.some(e => !e.inc
           class="step"
           aria-hidden="true"
         >
-          ↓ {{ HOP_LABEL[props.route.steps[i]!.hop] }}
+          <Icon name="lucide:arrow-down" />
+          {{ HOP_LABEL[props.route.steps[i]!.hop] }}
           <code>{{ props.route.steps[i]!.property }}</code>
         </li>
       </template>
@@ -93,6 +94,6 @@ ol { list-style: none; margin: 0; padding: 0; }
 .kind { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; }
 .node a { color: inherit; font-weight: 600; text-decoration-color: var(--line); overflow-wrap: anywhere; }
 .source { color: var(--muted); font-size: 0.8rem; }
-.step { padding: 0.3rem 0 0.3rem 1.5rem; color: var(--muted); font-size: 0.85rem; }
+.step { display: flex; align-items: center; gap: 0.3rem; padding: 0.3rem 0 0.3rem 1.5rem; color: var(--muted); font-size: 0.85rem; }
 .step code { margin-left: 0.5rem; font-size: 0.75rem; overflow-wrap: anywhere; }
 </style>

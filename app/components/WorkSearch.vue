@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import type { WorkSearchResult } from '#shared/types/route'
 
-const props = defineProps<{ label: string }>()
+const props = defineProps<{
+  label: string
+  /** Work the random pick must not return (the other side of the route). */
+  exclude?: string
+}>()
 const selected = defineModel<WorkSearchResult | null>({ default: null })
 
 const term = ref('')
@@ -41,12 +45,46 @@ function choose(work: WorkSearchResult) {
   results.value = []
 }
 
+const randomStatus = ref<'idle' | 'loading' | 'error'>('idle')
+
+/** Fill this side with a random DMG work. The route is only searched when the user asks for it. */
+async function pickRandom() {
+  randomStatus.value = 'loading'
+  try {
+    choose(await $fetch<WorkSearchResult>('/api/random-work', { query: props.exclude ? { exclude: props.exclude } : {} }))
+    randomStatus.value = 'idle'
+  }
+  catch {
+    randomStatus.value = 'error'
+  }
+}
+
 const inputId = useId()
 </script>
 
 <template>
   <div class="work-search">
-    <label :for="inputId">{{ props.label }}</label>
+    <div class="head">
+      <label :for="inputId">{{ props.label }}</label>
+      <button
+        type="button"
+        class="link random"
+        :disabled="randomStatus === 'loading'"
+        @click="pickRandom"
+      >
+        <Icon
+          name="lucide:dices"
+          :class="{ spinning: randomStatus === 'loading' }"
+        />
+        Willekeurig
+      </button>
+    </div>
+    <p
+      v-if="randomStatus === 'error'"
+      class="hint error"
+    >
+      Kon geen willekeurig werk ophalen.
+    </p>
 
     <div
       v-if="selected"
@@ -166,5 +204,11 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .maker { color: var(--muted); font-size: 0.875rem; }
 .hint { margin: 0; color: var(--muted); font-size: 0.875rem; }
 .hint.error { color: var(--error-fg); }
+.head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+.random { display: inline-flex; align-items: center; gap: 0.3rem; text-decoration: none; }
+.random:disabled { opacity: 0.6; cursor: wait; }
+.spinning { animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinning { animation: none; } }
 .link { border: 0; background: none; color: var(--accent); text-decoration: underline; padding: 0; }
 </style>

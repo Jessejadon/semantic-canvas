@@ -1,6 +1,6 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
-  modules: ['@nuxt/eslint'],
+  modules: ['@nuxt/eslint', '@nuxt/icon'],
   devtools: { enabled: true },
 
   // Every value can be overridden in .env with NUXT_<KEY> (see .env.example).
@@ -33,4 +33,12 @@ export default defineNuxtConfig({
 
   // Formatting rules (@stylistic) on top of the code-quality rules: 2 spaces, single quotes, no semicolons.
   eslint: { config: { stylistic: true } },
+
+  // Iconify icons via <Icon name="lucide:…" />, served from the installed @iconify-json/lucide set
+  // (no requests to the public Iconify API at runtime).
+  icon: {
+    clientBundle: { scan: true },
+    fallbackToApi: false,
+    serverBundle: { collections: ['lucide'] },
+  },
 })

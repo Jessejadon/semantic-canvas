@@ -77,10 +77,12 @@ onBeforeUnmount(() => clearInterval(ticker))
         <WorkSearch
           v-model="from"
           label="Vertrekwerk"
+          :exclude="to?.id"
         />
         <WorkSearch
           v-model="to"
           label="Bestemmingswerk"
+          :exclude="from?.id"
         />
       </div>
       <div class="actions">
@@ -115,7 +117,10 @@ onBeforeUnmount(() => clearInterval(ticker))
       class="alert warn"
       role="alert"
     >
-      <strong>⚠ Time-out</strong>
+      <strong class="title">
+        <Icon name="lucide:triangle-alert" />
+        Time-out
+      </strong>
       <p>
         {{ source === 'wikidata' ? 'Wikidata' : 'Het eindpunt' }} deed er langer dan
         {{ (failure.timeoutMs ?? 5000) / 1000 }} seconden over en de query werd afgebroken.
@@ -172,6 +177,7 @@ header p { margin: 0.25rem 0 0; color: var(--muted); }
 .hint, .status { margin: 0; color: var(--muted); }
 .status { font-variant-numeric: tabular-nums; }
 .alert { padding: 0.75rem 1rem; border-radius: 6px; }
+.alert .title { display: inline-flex; align-items: center; gap: 0.35rem; }
 .alert p { margin: 0.25rem 0 0; }
 .alert.warn { background: var(--warn-bg); color: var(--warn-fg); border: 1px solid #e8c66a; }
 .alert.error { background: var(--error-bg); color: var(--error-fg); border: 1px solid #f0b4ad; }
