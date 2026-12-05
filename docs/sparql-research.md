@@ -335,6 +335,26 @@ The official endpoint's response times varied by a factor of 3–10 between runs
 - **Decision:** the shared-hub strategy was removed. Shared hubs can still be one end of a bridge (a Wikidata vase by a maker of one side is a valid route), but a route must pass through a Wikidata work. When none is found, the API returns `noWikidataRoute` (HTTP 404) with the shared hubs and the strategies that ran. The UI explains this and offers a "Toon DMG-route" button. Strategies that cannot produce a pair of different hubs are skipped without a query, so this pair now fails in about 0.5 s with zero Wikidata queries.
 - The route cache key got a version prefix (`v2-`), so shared-hub routes cached under the old rules are not served.
 
+**6. stad.gent breaks off large responses, and "onbekend" is not a maker.**
+- *Vismes 207 Moderne* (Wolfers Frères) → *Alterego nr. 212* returned HTTP 502 in DMG mode every time, after ~5.3 s.
+- Cause: the search expanded the maker **"onbekend"** (`agent/530000494`), the "maker" of **1,338 works**. Its neighbour query returns ~217 KB of JSON, and stad.gent stopped sending it after ~5.3 s (`UND_ERR_RES_CONTENT_LENGTH_MISMATCH` in Node, exit code 18 "partial file" in curl over HTTP/1.1 too, with or without compression). The 502 came from our code: the broken-off response surfaced as a generic error without a retry.
+- The cut-offs are **random but grow with the response size** (same queries, repeated, ~1 s apart):
+
+  | Response | Broken off |
+  |---|---|
+  | ~200–217 KB (old code, `LIMIT 10000`) | 9 of 10 |
+  | ~113 KB (500 rows) | 4 of 10 |
+  | 45–67 KB (200–300 rows) | 0 of 25 |
+
+  Earlier in the same session a 700-row (156 KB) answer worked repeatedly, so there is no fixed size limit. stad.gent's Varnish cache also returned occasional `503 Service Unavailable` HTML pages in ~0.1 s.
+- **Changes:**
+  - "onbekend" is excluded as a hub, like the `projectcest.be` field types. Sharing an unknown maker is not a semantic connection. It is the only placeholder among the makers with the most works (next: Stockmans, 759 works, a real maker).
+  - Neighbour queries are paged: `ORDER BY ?from ?to ?hop LIMIT 250 OFFSET n` (~56 KB a page, ~0.1 s). The query limit per search went from 30 to 100.
+  - DMG queries are retried twice (after 0.5 s and 1.5 s) on a 503 or a broken-off response. Wikidata treats a broken-off response like a 429/5xx: retry on QLever.
+  - A broken-off response that still fails shows its own message ("Het antwoord van het SPARQL-eindpunt werd onderweg afgebroken").
+- Result: *Vismes 207 Moderne* → metaalbewerken → *Vaas in montuur* → vaas → *Alterego nr. 212* in 1.4 s (9 queries). *Coupe* → *Zetel* and *Coupe* → *Asters nr. 2* still take 0.6–1.0 s.
+- The route cache key went to `v3-`, so routes through "onbekend" are not served from the cache.
+
 ## How this relates to the project goals (Linked Data & SPARQL)
 
 - **Goal 1** (*SPARQL property path query on DMG that computes the shortest path up to 6 hops and returns the intermediate nodes*): every expansion step is a SPARQL property-path query, and the route with all intermediate nodes is returned. The shortest-path search itself runs in server code across several queries, because section 3 shows that a single query cannot express routes longer than about 2 hops on this endpoint. This deviation is deliberate and documented here.

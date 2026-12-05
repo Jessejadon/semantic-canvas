@@ -21,6 +21,22 @@ export class SparqlHttpError extends Error {
   }
 }
 
+/**
+ * The endpoint answered, but the response broke off or was not valid JSON.
+ * stad.gent cuts off JSON responses above ~160 KB after ~5 s (docs/sparql-research.md, implementation note 6).
+ */
+export class SparqlIncompleteResponseError extends Error {
+  constructor(public readonly endpoint: string, cause: unknown) {
+    super(`SPARQL endpoint ${endpoint} sent an incomplete response: ${(cause as Error)?.message ?? cause}`, { cause })
+    this.name = 'SparqlIncompleteResponseError'
+  }
+}
+
+/** Errors worth one more attempt (or the fallback endpoint): rate limits, 5xx and broken-off responses. */
+export function isRetryable(err: unknown): boolean {
+  return (err instanceof SparqlHttpError && err.retryable) || err instanceof SparqlIncompleteResponseError
+}
+
 export interface SparqlResult {
   rows: SparqlRow[]
   endpoint: string
@@ -58,6 +74,8 @@ export async function sparqlSelect(
   }
   catch (err) {
     if (signal.aborted) throw new SparqlTimeoutError(endpoint, opts.timeoutMs)
+    // fetch throws TypeError("terminated") when the body breaks off, res.json() a SyntaxError on garbage.
+    if (err instanceof TypeError || err instanceof SyntaxError) throw new SparqlIncompleteResponseError(endpoint, err)
     throw err
   }
   const rows = json.results.bindings.map(binding =>

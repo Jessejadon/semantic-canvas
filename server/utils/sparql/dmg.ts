@@ -1,7 +1,7 @@
 // Design Museum Gent queries on the Stad Gent SPARQL endpoint.
 // Background for every choice in this file: docs/sparql-research.md §1–4 and §9a.
 import type { HopType, NodeKind, Route, RouteNode, RouteStep, WorkSearchResult } from '#shared/types/route'
-import { QueryLog, sparqlIri, sparqlSelect, sparqlString, type SparqlRow } from './client'
+import { isRetryable, QueryLog, sparqlIri, sparqlSelect, sparqlString, type SparqlRow } from './client'
 import { NoRouteError } from './errors'
 
 export interface DmgConfig {
@@ -32,10 +32,28 @@ const WORK_PREFIX = 'https://stad.gent/id/mensgemaaktobject/dmg/'
 /** Cataloguing field types, not concepts: they would connect every object to every other one (§1). */
 const EXCLUDED_HUB_PREFIX = 'https://www.projectcest.be'
 
+/**
+ * Placeholder agents: "onbekend" (unknown) is the maker of 1,338 works. Sharing an unknown maker is not
+ * a semantic connection, and expanding it produced a response too large for stad.gent (implementation note 6).
+ */
+const PLACEHOLDER_HUBS = new Set([
+  'https://stad.gent/id/agent/530000494', // onbekend
+])
+const isExcludedHub = (iri: string) => iri.startsWith(EXCLUDED_HUB_PREFIX) || PLACEHOLDER_HUBS.has(iri)
+
 const MAX_HOPS = 6
-const MAX_QUERIES = 30
+// Paging makes a search use more (but small, ~0.1 s) queries than before.
+const MAX_QUERIES = 100
 const FRONTIER_CHUNK = 200
 const NEIGHBOUR_LIMIT = 10000
+/**
+ * Rows per response. stad.gent randomly breaks off responses after ~5 s, more often the larger they are:
+ * ~200 KB almost always, ~113 KB (500 rows) in 4 of 10 tries, 45–67 KB (200–300 rows) in none of 25 tries
+ * (implementation note 6). Neighbour queries are therefore paged with ORDER BY + OFFSET.
+ */
+const PAGE_SIZE = 250
+/** Waits before the retries of a failed query. */
+const RETRY_DELAYS_MS = [500, 1500]
 
 export function isDmgWork(iri: string): boolean {
   return iri.startsWith(WORK_PREFIX)
@@ -48,9 +66,20 @@ export function nodeKindOf(iri: string): NodeKind {
   return 'concept'
 }
 
+/** One query on stad.gent, retried after a 503 (its cache server returns those now and then) or a broken-off response. */
 async function select(cfg: DmgConfig, log: QueryLog, query: string): Promise<SparqlRow[]> {
-  const result = await sparqlSelect(cfg.endpoint, `${DMG_PREFIXES}\n${query}`, cfg)
-  return log.record(result).rows
+  const full = `${DMG_PREFIXES}\n${query}`
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return log.record(await sparqlSelect(cfg.endpoint, full, cfg)).rows
+    }
+    catch (err) {
+      const delay = RETRY_DELAYS_MS[attempt]
+      if (delay === undefined || !isRetryable(err)) throw err
+      console.warn(`[dmg] retry ${attempt + 1} after:`, (err as Error).message)
+      await new Promise(resolve => setTimeout(resolve, delay))
+    }
+  }
 }
 
 /** UNION of all hop paths between an object variable/IRI and a hub variable/IRI, binding ?hop. */
@@ -115,7 +144,7 @@ SELECT DISTINCT ?hub ?hop WHERE {
   }
 }`)
   return rows
-    .filter(row => !row.hub!.startsWith(EXCLUDED_HUB_PREFIX))
+    .filter(row => !isExcludedHub(row.hub!))
     .map(row => ({ hub: row.hub!, hop: row.hop as HopType }))
 }
 
@@ -154,21 +183,32 @@ interface Edge {
   hop: HopType
 }
 
-/** One BFS step: all neighbours of a frontier, in one SPARQL query per chunk of 200 nodes. */
+/**
+ * One BFS step for a chunk of up to 200 frontier nodes: all their neighbours, fetched in pages of
+ * PAGE_SIZE rows (one SPARQL query per page) up to NEIGHBOUR_LIMIT rows.
+ */
 async function expand(cfg: DmgConfig, log: QueryLog, frontier: string[], kind: 'work' | 'hub'): Promise<Edge[]> {
   const values = frontier.map(sparqlIri).join(' ')
   const union = kind === 'work' ? hopUnion('?from', '?to') : hopUnion('?to', '?from')
-  const rows = await select(cfg, log, `
+  const rows: SparqlRow[] = []
+  for (let offset = 0; offset < NEIGHBOUR_LIMIT; offset += PAGE_SIZE) {
+    if (log.queries >= MAX_QUERIES) throw new NoRouteError(`Gave up after ${MAX_QUERIES} queries`)
+    // ORDER BY keeps OFFSET paging stable between queries.
+    const page = await select(cfg, log, `
 SELECT DISTINCT ?from ?to ?hop WHERE {
   GRAPH <${cfg.graph}> {
     VALUES ?from { ${values} }
     ${union}
   }
 }
-LIMIT ${NEIGHBOUR_LIMIT}`)
+ORDER BY ?from ?to ?hop
+LIMIT ${PAGE_SIZE} OFFSET ${offset}`)
+    rows.push(...page)
+    if (page.length < PAGE_SIZE) break
+  }
   return rows
     .map(row => ({ from: row.from!, to: row.to!, hop: row.hop as HopType }))
-    .filter(edge => !(kind === 'work' ? edge.to : edge.from).startsWith(EXCLUDED_HUB_PREFIX))
+    .filter(edge => !isExcludedHub(kind === 'work' ? edge.to : edge.from))
 }
 
 /** Walk from a meeting node back to the side's start: [meet, …, start] with the hops between them. */
@@ -203,7 +243,6 @@ export async function findDmgRoute(cfg: DmgConfig, from: string, to: string): Pr
     let best: { node: string, length: number } | null = null
 
     for (let i = 0; i < side.frontier.length; i += FRONTIER_CHUNK) {
-      if (log.queries >= MAX_QUERIES) throw new NoRouteError(`Gave up after ${MAX_QUERIES} queries`)
       for (const edge of await expand(cfg, log, side.frontier.slice(i, i + FRONTIER_CHUNK), side.frontierKind)) {
         if (side.visited.has(edge.to)) continue
         side.visited.set(edge.to, { prev: edge.from, hop: edge.hop, depth: side.depth + 1 })

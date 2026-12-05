@@ -2,7 +2,7 @@
 // Background for every choice in this file: docs/sparql-research.md §5–9.
 import type { HopType, Route, RouteNode, RouteStep, WikidataStrategy } from '#shared/types/route'
 import gettyWikidata from '../../data/getty-wikidata.json'
-import { QueryLog, SparqlHttpError, sparqlIri, sparqlSelect, type SparqlRow } from './client'
+import { isRetryable, QueryLog, sparqlIri, sparqlSelect, type SparqlRow } from './client'
 import { agentWikidataIds, DMG_HOP_PATHS, dmgLabels, hubsOfWork, nodeKindOf, type DmgConfig, type WorkHub } from './dmg'
 import { NoWikidataLinkError, NoWikidataRouteError } from './errors'
 
@@ -53,7 +53,7 @@ async function throttle(minIntervalMs: number): Promise<void> {
 }
 
 /**
- * Official endpoint first. On HTTP 429/5xx, retry once on the QLever fallback.
+ * Official endpoint first. On HTTP 429/5xx or a broken-off response, retry once on the QLever fallback.
  * A timeout is NOT retried: it propagates as SparqlTimeoutError and becomes the visual warning (goal 2).
  */
 async function select(cfg: WikidataConfig, log: QueryLog, query: string): Promise<SparqlRow[]> {
@@ -63,7 +63,7 @@ async function select(cfg: WikidataConfig, log: QueryLog, query: string): Promis
     return log.record(await sparqlSelect(cfg.endpoint, full, cfg)).rows
   }
   catch (err) {
-    if (err instanceof SparqlHttpError && err.retryable && cfg.fallbackEndpoint) {
+    if (isRetryable(err) && cfg.fallbackEndpoint) {
       return log.record(await sparqlSelect(cfg.fallbackEndpoint, full, cfg)).rows
     }
     throw err

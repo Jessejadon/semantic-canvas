@@ -7,7 +7,7 @@ import { findWikidataRoute, type WikidataConfig } from './wikidata'
 
 const ONE_DAY_SECONDS = 60 * 60 * 24
 /** Bump when the route-finding rules change, so routes cached under the old rules are not served. */
-const CACHE_VERSION = 2
+const CACHE_VERSION = 3
 
 interface SparqlConfigs {
   dmg: DmgConfig

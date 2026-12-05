@@ -1,7 +1,7 @@
 // POST /api/path { from, to, source } → the route between two DMG works, as data and as JSON-LD.
 import type { PathErrorData, PathRequest, Route, WikidataStrategy } from '#shared/types/route'
 import { findRouteCached } from '../utils/sparql/cache'
-import { SparqlHttpError, SparqlTimeoutError } from '../utils/sparql/client'
+import { SparqlHttpError, SparqlIncompleteResponseError, SparqlTimeoutError } from '../utils/sparql/client'
 import { sparqlConfig } from '../utils/sparql/config'
 import { isDmgWork } from '../utils/sparql/dmg'
 import { NoRouteError, NoWikidataLinkError, NoWikidataRouteError } from '../utils/sparql/errors'
@@ -58,6 +58,9 @@ export default defineEventHandler(async (event): Promise<{ route: Route, jsonld:
     }
     if (err instanceof NoRouteError) fail(404, { reason: 'noRoute', message: 'Geen route gevonden tussen deze werken' })
     console.error('[path]', err)
+    if (err instanceof SparqlIncompleteResponseError) {
+      fail(502, { reason: 'upstream', message: 'Het antwoord van het SPARQL-eindpunt werd onderweg afgebroken. Probeer het opnieuw.' })
+    }
     const upstream = err instanceof SparqlHttpError ? ` (HTTP ${err.status})` : ''
     fail(502, { reason: 'upstream', message: `Het SPARQL-eindpunt gaf een fout${upstream}` })
   }
