@@ -145,8 +145,6 @@ onBeforeUnmount(() => {
       </p>
     </form>
 
-    <SavedPairs @open="openPair" />
-
     <p
       v-if="loading"
       class="status"
@@ -188,10 +186,18 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <template v-if="result">
-      <RouteView :route="result.route" />
-      <DebugPanel :data="result.jsonld" />
-    </template>
+    <RouteView
+      v-if="result"
+      :route="result.route"
+    />
+
+    <!-- Below the current route: first the answer, then the pairs to try next. The debug panel stays last. -->
+    <SavedPairs @open="openPair" />
+
+    <DebugPanel
+      v-if="result"
+      :data="result.jsonld"
+    />
   </main>
 </template>
 
