@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DataSource, PathErrorData, Route, WorkSearchResult } from '#shared/types/route'
+import type { DataSource, PathErrorData, Route, SavedPair, WorkSearchResult } from '#shared/types/route'
 
 useHead({ title: 'Semantic Canvas' })
 
@@ -26,7 +26,22 @@ const FAILURE_TITLE: Record<PathErrorData['reason'], string> = {
   badRequest: 'Fout',
 }
 
-const canSearch = computed(() => !!from.value && !!to.value && from.value.id !== to.value.id && !loading.value)
+const validPair = computed(() => !!from.value && !!to.value && from.value.id !== to.value.id)
+const canSearch = computed(() => validPair.value && !loading.value)
+
+const savedPairs = useSavedPairs()
+const pairSaved = computed(() => !!from.value && !!to.value && savedPairs.isSaved(from.value.id, to.value.id))
+
+function savePair() {
+  if (from.value && to.value && validPair.value) savedPairs.save(from.value, to.value)
+}
+
+/** Open a saved pair: fill both works and search the route in the source that is selected now. */
+function openPair(pair: SavedPair) {
+  from.value = { ...pair.from }
+  to.value = { ...pair.to }
+  findRoute()
+}
 
 let ticker: ReturnType<typeof setInterval> | undefined
 /** The running request. A new search aborts it, so a late answer can never overwrite a newer one. */
@@ -103,13 +118,24 @@ onBeforeUnmount(() => {
       </div>
       <div class="actions">
         <SourceToggle v-model="source" />
-        <button
-          type="submit"
-          class="primary"
-          :disabled="!canSearch"
-        >
-          Zoek route
-        </button>
+        <div class="buttons">
+          <button
+            type="button"
+            class="save"
+            :disabled="!validPair || pairSaved"
+            @click="savePair"
+          >
+            <Icon :name="pairSaved ? 'lucide:bookmark-check' : 'lucide:bookmark-plus'" />
+            {{ pairSaved ? 'Bewaard' : 'Bewaar verbinding' }}
+          </button>
+          <button
+            type="submit"
+            class="primary"
+            :disabled="!canSearch"
+          >
+            Zoek route
+          </button>
+        </div>
       </div>
       <p
         v-if="from && to && from.id === to.id"
@@ -118,6 +144,8 @@ onBeforeUnmount(() => {
         Kies twee verschillende werken.
       </p>
     </form>
+
+    <SavedPairs @open="openPair" />
 
     <p
       v-if="loading"
@@ -174,6 +202,18 @@ header p { margin: 0.25rem 0 0; color: var(--muted); }
 .controls { display: flex; flex-direction: column; gap: 1rem; }
 .works { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; }
+.buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.save {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.6rem 1rem;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--accent);
+  font-weight: 600;
+}
 .primary {
   padding: 0.6rem 1.4rem;
   border: 0;

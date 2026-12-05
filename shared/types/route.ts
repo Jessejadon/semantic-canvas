@@ -64,6 +64,14 @@ export interface WorkSearchResult {
   maker?: string
 }
 
+/** A start/end pair the user saved to open again later (direction matters: it is a different route). */
+export interface SavedPair {
+  from: WorkSearchResult
+  to: WorkSearchResult
+  /** ISO time of saving. */
+  savedAt: string
+}
+
 /** Body of POST /api/path */
 export interface PathRequest {
   from: string
