@@ -1,0 +1,153 @@
+<script setup lang="ts">
+import type { DataSource, PathErrorData, Route, WorkSearchResult } from '#shared/types/route'
+
+useHead({ title: 'Semantic Canvas' })
+
+interface PathResponse {
+  route: Route
+  jsonld: unknown
+}
+
+const from = ref<WorkSearchResult | null>(null)
+const to = ref<WorkSearchResult | null>(null)
+const source = ref<DataSource>('dmg')
+
+const loading = ref(false)
+const elapsed = ref(0)
+const result = ref<PathResponse | null>(null)
+const failure = ref<PathErrorData | null>(null)
+
+const canSearch = computed(() => !!from.value && !!to.value && from.value.id !== to.value.id && !loading.value)
+
+let ticker: ReturnType<typeof setInterval> | undefined
+
+async function findRoute() {
+  if (!from.value || !to.value) return
+  loading.value = true
+  failure.value = null
+  result.value = null
+  const started = Date.now()
+  elapsed.value = 0
+  ticker = setInterval(() => (elapsed.value = (Date.now() - started) / 1000), 100)
+  try {
+    result.value = await $fetch<PathResponse>('/api/path', {
+      method: 'POST',
+      body: { from: from.value.id, to: to.value.id, source: source.value },
+    })
+  }
+  catch (err) {
+    const data = (err as { data?: { data?: PathErrorData } }).data?.data
+    failure.value = data ?? { reason: 'upstream', message: 'Er ging iets mis bij het zoeken naar een route.' }
+  }
+  finally {
+    clearInterval(ticker)
+    loading.value = false
+  }
+}
+
+// Goal 3: switching the source immediately recomputes the route for the same two works.
+watch(source, () => {
+  if (result.value || failure.value) findRoute()
+})
+
+onBeforeUnmount(() => clearInterval(ticker))
+</script>
+
+<template>
+  <main>
+    <header>
+      <h1>Semantic Canvas</h1>
+      <p>Kies twee werken uit de collectie van Design Museum Gent en ontdek de semantische route die ze verbindt.</p>
+    </header>
+
+    <form
+      class="controls"
+      @submit.prevent="findRoute"
+    >
+      <div class="works">
+        <WorkSearch
+          v-model="from"
+          label="Vertrekwerk"
+        />
+        <WorkSearch
+          v-model="to"
+          label="Bestemmingswerk"
+        />
+      </div>
+      <div class="actions">
+        <SourceToggle v-model="source" />
+        <button
+          type="submit"
+          class="primary"
+          :disabled="!canSearch"
+        >
+          Zoek route
+        </button>
+      </div>
+      <p
+        v-if="from && to && from.id === to.id"
+        class="hint"
+      >
+        Kies twee verschillende werken.
+      </p>
+    </form>
+
+    <p
+      v-if="loading"
+      class="status"
+      role="status"
+    >
+      Route zoeken in {{ source === 'dmg' ? 'Design Museum Gent' : 'Wikidata' }}… {{ elapsed.toFixed(1) }} s
+    </p>
+
+    <!-- Goal 2: visual warning when a Wikidata query exceeds the 5 s budget. -->
+    <div
+      v-if="failure?.reason === 'timeout'"
+      class="alert warn"
+      role="alert"
+    >
+      <strong>⚠ Time-out</strong>
+      <p>
+        {{ source === 'wikidata' ? 'Wikidata' : 'Het eindpunt' }} deed er langer dan
+        {{ (failure.timeoutMs ?? 5000) / 1000 }} seconden over en de query werd afgebroken.
+        Probeer andere werken, of schakel over naar Design Museum Gent.
+      </p>
+    </div>
+    <div
+      v-else-if="failure"
+      class="alert error"
+      role="alert"
+    >
+      <strong>{{ failure.reason === 'noRoute' ? 'Geen route' : failure.reason === 'noWikidataLink' ? 'Geen Wikidata-koppeling' : 'Fout' }}</strong>
+      <p>{{ failure.message }}</p>
+    </div>
+
+    <template v-if="result">
+      <RouteView :route="result.route" />
+      <DebugPanel :data="result.jsonld" />
+    </template>
+  </main>
+</template>
+
+<style scoped>
+main { max-width: 60rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; display: flex; flex-direction: column; gap: 1.5rem; }
+header h1 { margin: 0; font-size: 2rem; }
+header p { margin: 0.25rem 0 0; color: var(--muted); }
+.controls { display: flex; flex-direction: column; gap: 1rem; }
+.works { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; }
+.primary {
+  padding: 0.6rem 1.4rem;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+.hint, .status { margin: 0; color: var(--muted); }
+.status { font-variant-numeric: tabular-nums; }
+.alert { padding: 0.75rem 1rem; border-radius: 6px; }
+.alert p { margin: 0.25rem 0 0; }
+.alert.warn { background: var(--warn-bg); color: var(--warn-fg); border: 1px solid #e8c66a; }
+.alert.error { background: var(--error-bg); color: var(--error-fg); border: 1px solid #f0b4ad; }
+</style>
