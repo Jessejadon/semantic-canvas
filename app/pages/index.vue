@@ -29,37 +29,53 @@ const FAILURE_TITLE: Record<PathErrorData['reason'], string> = {
 const canSearch = computed(() => !!from.value && !!to.value && from.value.id !== to.value.id && !loading.value)
 
 let ticker: ReturnType<typeof setInterval> | undefined
+/** The running request. A new search aborts it, so a late answer can never overwrite a newer one. */
+let pending: AbortController | undefined
 
 async function findRoute() {
   if (!from.value || !to.value) return
+  pending?.abort()
+  const request = new AbortController()
+  pending = request
   loading.value = true
   failure.value = null
   result.value = null
+  clearInterval(ticker)
   const started = Date.now()
   elapsed.value = 0
   ticker = setInterval(() => (elapsed.value = (Date.now() - started) / 1000), 100)
   try {
-    result.value = await $fetch<PathResponse>('/api/path', {
+    const response = await $fetch<PathResponse>('/api/path', {
       method: 'POST',
       body: { from: from.value.id, to: to.value.id, source: source.value },
+      signal: request.signal,
     })
+    if (pending === request) result.value = response
   }
   catch (err) {
+    if (pending !== request) return
     const data = (err as { data?: { data?: PathErrorData } }).data?.data
     failure.value = data ?? { reason: 'upstream', message: 'Er ging iets mis bij het zoeken naar een route.' }
   }
   finally {
-    clearInterval(ticker)
-    loading.value = false
+    if (pending === request) {
+      clearInterval(ticker)
+      loading.value = false
+      pending = undefined
+    }
   }
 }
 
-// Goal 3: switching the source immediately recomputes the route for the same two works.
+// Goal 3: switching the source recomputes the route for the same two works, also in the middle of a search.
+// The abandoned search keeps running on the server and lands in its cache, so switching back is quick.
 watch(source, () => {
-  if (result.value || failure.value) findRoute()
+  if (loading.value || result.value || failure.value) findRoute()
 })
 
-onBeforeUnmount(() => clearInterval(ticker))
+onBeforeUnmount(() => {
+  clearInterval(ticker)
+  pending?.abort()
+})
 </script>
 
 <template>
