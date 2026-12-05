@@ -12,6 +12,7 @@ export interface DmgConfig {
 }
 
 export const DMG_PREFIXES = `
+PREFIX adms: <http://www.w3.org/ns/adms#>
 PREFIX crm: <http://www.cidoc-crm.org/cidoc-crm/>
 PREFIX dct: <http://purl.org/dc/terms/>
 PREFIX la: <https://linked.art/ns/terms/>
@@ -169,6 +170,30 @@ GROUP BY ?node`)
   return new Map(rows.map(row => [row.node!, row.label!]))
 }
 
+/** Field type of the identifier that holds a work's inventory number (e.g. "1999-0065"). */
+const OBJECT_NUMBER_TYPE = 'https://www.projectcest.be/wiki/Publicatie:Invulboek_objecten/Veld/Waarde_objectnummer'
+const MUSEUM_OBJECT_PAGE = 'https://designmuseumgent.be/nl/object/'
+
+/**
+ * Public web page per DMG work: the museum's object page, found via the inventory number.
+ * The stable work IRIs do not dereference (stad.gent answers 404 "no linked data representation"),
+ * unlike agent IRIs and the Getty and Wikidata IRIs, which do.
+ */
+export async function workPages(cfg: DmgConfig, log: QueryLog, iris: string[]): Promise<Map<string, string>> {
+  const works = [...new Set(iris.filter(isDmgWork))]
+  if (!works.length) return new Map()
+  const rows = await select(cfg, log, `
+SELECT ?work (SAMPLE(?number) AS ?n) WHERE {
+  GRAPH <${cfg.graph}> {
+    VALUES ?work { ${works.map(sparqlIri).join(' ')} }
+    ?version dct:isVersionOf ?work ; adms:identifier ?id .
+    ?id crm:P2_has_type <${OBJECT_NUMBER_TYPE}> ; skos:notation ?number .
+  }
+}
+GROUP BY ?work`)
+  return new Map(rows.map(row => [row.work!, MUSEUM_OBJECT_PAGE + encodeURIComponent(row.n!)]))
+}
+
 export interface WorkHub {
   hub: string
   hop: HopType
@@ -307,8 +332,14 @@ export async function findDmgRoute(cfg: DmgConfig, from: string, to: string): Pr
   const ids = [...left.nodes.reverse(), ...right.nodes.slice(1)]
   const hops = [...left.hops.reverse(), ...right.hops]
 
-  const labels = await dmgLabels(cfg, log, ids)
-  const nodes: RouteNode[] = ids.map(id => ({ id, label: labels.get(id) ?? id, kind: nodeKindOf(id), source: 'dmg' }))
+  const [labels, pages] = await Promise.all([dmgLabels(cfg, log, ids), workPages(cfg, log, ids)])
+  const nodes: RouteNode[] = ids.map(id => ({
+    id,
+    label: labels.get(id) ?? id,
+    kind: nodeKindOf(id),
+    source: 'dmg',
+    ...(pages.has(id) ? { page: pages.get(id) } : {}),
+  }))
   const steps: RouteStep[] = hops.map((hop, i) => ({
     from: ids[i]!,
     to: ids[i + 1]!,

@@ -54,7 +54,8 @@ const usedFallback = computed(() => props.route.stats.endpoints.some(e => !e.inc
         >
           <span class="kind">{{ node.kind === 'work' ? 'werk' : node.kind === 'agent' ? 'maker' : node.kind === 'place' ? 'plaats' : 'begrip' }}</span>
           <a
-            :href="node.id"
+            :href="node.page ?? node.id"
+            :title="node.id"
             target="_blank"
             rel="noopener"
           >{{ node.label }}</a>

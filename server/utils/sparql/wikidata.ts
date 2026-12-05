@@ -3,7 +3,7 @@
 import type { HopType, Route, RouteNode, RouteStep, WikidataStrategy } from '#shared/types/route'
 import gettyWikidata from '../../data/getty-wikidata.json'
 import { isRetryable, QueryLog, sparqlIri, sparqlSelect, SparqlTimeoutError, type SparqlRow } from './client'
-import { agentWikidataIds, DMG_HOP_PATHS, dmgLabels, hubsOfWork, nodeKindOf, type DmgConfig, type WorkHub } from './dmg'
+import { agentWikidataIds, DMG_HOP_PATHS, dmgLabels, hubsOfWork, nodeKindOf, workPages, type DmgConfig, type WorkHub } from './dmg'
 import { NoWikidataLinkError, NoWikidataRouteError } from './errors'
 
 export interface WikidataConfig {
@@ -324,8 +324,9 @@ export async function findWikidataRoute(dmg: DmgConfig, wd: WikidataConfig, from
   const wikidataIds = [...candidate.wikidataNodes.keys()]
   const dmgIds = candidate.ids.filter(id => !candidate.wikidataNodes.has(id))
   let labelsMissing = false
-  const [dmgLabelMap, wdLabelMap] = await Promise.all([
+  const [dmgLabelMap, pages, wdLabelMap] = await Promise.all([
     dmgLabels(dmg, log, dmgIds),
+    workPages(dmg, log, dmgIds),
     // A failed label query must not throw away a route that was found: show QIDs, but flag the route
     // so the cache does not keep it (server/utils/sparql/cache.ts).
     wikidataLabels(wd, log, wikidataIds).catch((err) => {
@@ -341,7 +342,14 @@ export async function findWikidataRoute(dmg: DmgConfig, wd: WikidataConfig, from
     if (wdKind) {
       return { id, label: wdLabelMap.get(id) ?? id.replace(WD_ENTITY, ''), kind: wdKind, source: 'wikidata' }
     }
-    return { id, label: dmgLabelMap.get(id) ?? id, kind: nodeKindOf(id), source: 'dmg', sameAs: sameAs.get(id) }
+    return {
+      id,
+      label: dmgLabelMap.get(id) ?? id,
+      kind: nodeKindOf(id),
+      source: 'dmg',
+      sameAs: sameAs.get(id),
+      ...(pages.has(id) ? { page: pages.get(id) } : {}),
+    }
   })
   const steps: RouteStep[] = candidate.steps.map((step, i) => ({ ...step, from: candidate.ids[i]!, to: candidate.ids[i + 1]! }))
 

@@ -18,7 +18,9 @@ export function routeToJsonLd(route: Route, siteUrl: string) {
       'owl': 'http://www.w3.org/2002/07/owl#',
       'xsd': 'http://www.w3.org/2001/XMLSchema#',
       'label': 'rdfs:label',
+      'foaf': 'http://xmlns.com/foaf/0.1/',
       'sameAs': { '@id': 'owl:sameAs', '@type': '@id' },
+      'page': { '@id': 'foaf:page', '@type': '@id' },
       'start': { '@type': '@id' },
       'end': { '@type': '@id' },
       'from': { '@type': '@id' },
@@ -50,6 +52,7 @@ export function routeToJsonLd(route: Route, siteUrl: string) {
       'label': node.label,
       'source': node.source,
       ...(node.sameAs ? { sameAs: node.sameAs } : {}),
+      ...(node.page ? { page: node.page } : {}),
     })),
     'steps': route.steps.map((step, i) => ({
       '@type': 'RouteStep',

@@ -15,6 +15,8 @@ export interface RouteNode {
   /** Which dataset this node was found in. DMG hubs that were mapped to Wikidata keep their DMG IRI and get `sameAs`. */
   source: DataSource
   sameAs?: string
+  /** Human-readable web page, when the IRI itself does not resolve (DMG works: the museum's object page). */
+  page?: string
 }
 
 export interface RouteStep {
