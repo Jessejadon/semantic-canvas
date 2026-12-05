@@ -268,7 +268,7 @@ Works with a maker QID: 2,848. With a mapped AAT hub: 5,222. **With either: 5,43
    Every Wikidata route passes through **at least one Wikidata work**. A hub that both works already share is the DMG route, so it is not an answer in Wikidata mode (implementation note 5).
 
    *(Sections 5–9.)*
-4. **Wikidata endpoint:** `https://query.wikidata.org/sparql` by default. On HTTP 429 or 5xx, fall back to QLever (`https://qlever.cs.uni-freiburg.de/api/wikidata`). Both are configurable through `runtimeConfig` / `.env`. A **timeout (>5 s) is not retried**: it shows the visual timeout warning from goal 2. Requests carry a generic `User-Agent` and are spaced out to avoid 429s. *(Sections 5, 8, 9c.)*
+4. **Wikidata endpoint:** `https://query.wikidata.org/sparql` by default. On HTTP 429 or 5xx, fall back to QLever (`https://qlever.dev/api/wikidata`; the old `qlever.cs.uni-freiburg.de` address now answers with a 308 redirect). Both are configurable through `runtimeConfig` / `.env`. A **timeout (>5 s) is not retried**: it shows the visual timeout warning from goal 2. The one exception is the label query that runs after a route was found (implementation note 7). Requests carry a generic `User-Agent` and are spaced out to avoid 429s. *(Sections 5, 8, 9c.)*
 5. **No open or blacklist mode by default.** It may be offered as an explicit "open" contrast mode. *(Section 7.)*
 
 ## Implementation notes (5 December 2026, while building `/api/path`)
@@ -354,6 +354,14 @@ The official endpoint's response times varied by a factor of 3–10 between runs
   - A broken-off response that still fails shows its own message ("Het antwoord van het SPARQL-eindpunt werd onderweg afgebroken").
 - Result: *Vismes 207 Moderne* → metaalbewerken → *Vaas in montuur* → vaas → *Alterego nr. 212* in 1.4 s (9 queries). *Coupe* → *Zetel* and *Coupe* → *Asters nr. 2* still take 0.6–1.0 s.
 - The route cache key went to `v3-`, so routes through "onbekend" are not served from the cache.
+
+**7. Wikidata labels went missing, and the route was cached that way.**
+- *Halfronde, donkerpaarse schaal* (Despret) → *Stoel '.03' in de oorspronkelijke kleur zwart* (Vitra) showed **Q106768870** instead of *Persistent Bodies*. The item has an English label; the label query had failed (rate limit or timeout), the route fell back to QIDs as designed, and the cache then kept that route for 24 h.
+- **Changes:**
+  - The label query also tries QLever after a timeout. The route is already found at that point, so the timeout warning (goal 2) is not involved.
+  - Labels fall back from `nl` to `en` to `mul` (Wikidata's language-independent default label) before the QID.
+  - A route that still lacks labels gets `stats.labelsMissing`. The UI says so, and the cache does not store it (Nitro `validate`), so the next request tries again. Cache key `v4-`.
+  - QLever moved to `https://qlever.dev/api/wikidata`. The old address answers with a 308 redirect, which `fetch` follows, but it costs an extra round trip.
 
 ## How this relates to the project goals (Linked Data & SPARQL)
 

@@ -2,7 +2,7 @@
 // Background for every choice in this file: docs/sparql-research.md §5–9.
 import type { HopType, Route, RouteNode, RouteStep, WikidataStrategy } from '#shared/types/route'
 import gettyWikidata from '../../data/getty-wikidata.json'
-import { isRetryable, QueryLog, sparqlIri, sparqlSelect, type SparqlRow } from './client'
+import { isRetryable, QueryLog, sparqlIri, sparqlSelect, SparqlTimeoutError, type SparqlRow } from './client'
 import { agentWikidataIds, DMG_HOP_PATHS, dmgLabels, hubsOfWork, nodeKindOf, type DmgConfig, type WorkHub } from './dmg'
 import { NoWikidataLinkError, NoWikidataRouteError } from './errors'
 
@@ -267,20 +267,37 @@ LIMIT 20000`)
 
 // ---------------------------------------------------------------- labels and entry point
 
-/** Dutch label, English fallback, QID as last resort (§9d: many works lack a Dutch label). */
+/** Label languages in order of preference. "mul" is Wikidata's language-independent default label. */
+const LABEL_LANGUAGES = ['nl', 'en', 'mul']
+
+/**
+ * Dutch label, then English, then "mul"; the QID only as last resort (§9d: many works lack a Dutch label).
+ * Unlike route queries, a timeout here is retried on the fallback endpoint: the route is already found,
+ * so the 5 s warning (goal 2) is not at stake, and a route without labels is not worth showing.
+ */
 async function wikidataLabels(cfg: WikidataConfig, log: QueryLog, iris: string[]): Promise<Map<string, string>> {
   if (!iris.length) return new Map()
-  const rows = await select(cfg, log, `
+  const query = `
 SELECT ?item ?label (LANG(?label) AS ?lang) WHERE {
   VALUES ?item { ${iris.map(sparqlIri).join(' ')} }
   ?item rdfs:label ?label .
-  FILTER(LANG(?label) IN ("nl", "en"))
-}`)
-  const labels = new Map<string, string>()
-  for (const row of rows) {
-    if (row.lang === 'nl' || !labels.has(row.item!)) labels.set(row.item!, row.label!)
+  FILTER(LANG(?label) IN (${LABEL_LANGUAGES.map(l => `"${l}"`).join(', ')}))
+}`
+  let rows: SparqlRow[]
+  try {
+    rows = await select(cfg, log, query)
   }
-  return labels
+  catch (err) {
+    if (!(err instanceof SparqlTimeoutError) || !cfg.fallbackEndpoint) throw err
+    rows = await select({ ...cfg, endpoint: cfg.fallbackEndpoint, fallbackEndpoint: '' }, log, query)
+  }
+  const rank = (lang?: string) => LABEL_LANGUAGES.indexOf(lang ?? '')
+  const best = new Map<string, SparqlRow>()
+  for (const row of rows) {
+    const current = best.get(row.item!)
+    if (!current || rank(row.lang) < rank(current.lang)) best.set(row.item!, row)
+  }
+  return new Map([...best].map(([item, row]) => [item, row.label!]))
 }
 
 export async function findWikidataRoute(dmg: DmgConfig, wd: WikidataConfig, from: string, to: string): Promise<Route> {
@@ -306,11 +323,14 @@ export async function findWikidataRoute(dmg: DmgConfig, wd: WikidataConfig, from
 
   const wikidataIds = [...candidate.wikidataNodes.keys()]
   const dmgIds = candidate.ids.filter(id => !candidate.wikidataNodes.has(id))
+  let labelsMissing = false
   const [dmgLabelMap, wdLabelMap] = await Promise.all([
     dmgLabels(dmg, log, dmgIds),
-    // Labels are nice-to-have: a failed label query must not throw away a route that was found.
+    // A failed label query must not throw away a route that was found: show QIDs, but flag the route
+    // so the cache does not keep it (server/utils/sparql/cache.ts).
     wikidataLabels(wd, log, wikidataIds).catch((err) => {
       console.warn('[wikidata] label query failed, showing QIDs instead:', (err as Error).message)
+      labelsMissing = true
       return new Map<string, string>()
     }),
   ])
@@ -335,6 +355,7 @@ export async function findWikidataRoute(dmg: DmgConfig, wd: WikidataConfig, from
       durationMs: Math.round(performance.now() - started),
       endpoints: [...log.endpoints],
       strategy: candidate.strategy,
+      ...(labelsMissing ? { labelsMissing } : {}),
     },
   }
 }

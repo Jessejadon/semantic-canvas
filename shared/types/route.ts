@@ -51,6 +51,8 @@ export interface Route {
     computedAt?: string
     /** True when this response came from the server cache instead of fresh SPARQL queries. */
     cached?: boolean
+    /** True when the Wikidata label query failed and QIDs are shown instead. Such routes are not cached. */
+    labelsMissing?: boolean
   }
 }
 

@@ -7,7 +7,7 @@ import { findWikidataRoute, type WikidataConfig } from './wikidata'
 
 const ONE_DAY_SECONDS = 60 * 60 * 24
 /** Bump when the route-finding rules change, so routes cached under the old rules are not served. */
-const CACHE_VERSION = 3
+const CACHE_VERSION = 4
 
 interface SparqlConfigs {
   dmg: DmgConfig
@@ -32,6 +32,8 @@ const cachedRoute = defineCachedFunction(
     maxAge: ONE_DAY_SECONDS,
     // No stale-while-revalidate: an expired route is recomputed in the request, not silently in the background.
     swr: false,
+    // A route whose Wikidata labels could not be fetched is shown once, but not kept: the next request retries.
+    validate: entry => entry.value !== undefined && !entry.value.stats.labelsMissing,
     // Only source + direction identify a route. Hashed because IRIs contain ':' and '/', which storage drivers treat as separators.
     getKey: (_configs: SparqlConfigs, source: DataSource, from: string, to: string) =>
       `v${CACHE_VERSION}-${source}-${createHash('sha256').update(`${source}\n${from}\n${to}`).digest('hex').slice(0, 32)}`,

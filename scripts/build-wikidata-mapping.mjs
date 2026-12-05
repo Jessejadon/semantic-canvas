@@ -14,7 +14,7 @@ const UA = process.env.NUXT_SPARQL_USER_AGENT ?? 'SemanticCanvas/0.1 (student pr
 const DMG = process.env.NUXT_SPARQL_DMG_ENDPOINT ?? 'https://stad.gent/sparql'
 const WIKIDATA = [
   process.env.NUXT_SPARQL_WIKIDATA_ENDPOINT ?? 'https://query.wikidata.org/sparql',
-  process.env.NUXT_SPARQL_WIKIDATA_FALLBACK_ENDPOINT ?? 'https://qlever.cs.uni-freiburg.de/api/wikidata',
+  process.env.NUXT_SPARQL_WIKIDATA_FALLBACK_ENDPOINT ?? 'https://qlever.dev/api/wikidata',
 ]
 const OUT = join(dirname(fileURLToPath(import.meta.url)), '..', 'server', 'data', 'getty-wikidata.json')
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))

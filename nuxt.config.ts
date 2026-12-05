@@ -12,7 +12,7 @@ export default defineNuxtConfig({
       dmgTimeoutMs: 30000,
       // Official Wikidata endpoint first; QLever only on HTTP 429/5xx, never after a timeout (§8, §9c).
       wikidataEndpoint: 'https://query.wikidata.org/sparql',
-      wikidataFallbackEndpoint: 'https://qlever.cs.uni-freiburg.de/api/wikidata',
+      wikidataFallbackEndpoint: 'https://qlever.dev/api/wikidata',
       wikidataTimeoutMs: 5000,
       // Minimum gap between two Wikidata requests: bursts get HTTP 429.
       wikidataMinIntervalMs: 400,

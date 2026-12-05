@@ -36,6 +36,12 @@ const usedFallback = computed(() => props.route.stats.endpoints.some(e => !e.inc
         class="badge"
       >QLever-fallback gebruikt</span>
     </p>
+    <p
+      v-if="props.route.stats.labelsMissing"
+      class="notice"
+    >
+      Sommige Wikidata-labels konden niet geladen worden; je ziet hun Q-nummer. Zoek de route opnieuw om het nog eens te proberen.
+    </p>
 
     <ol>
       <template
@@ -70,6 +76,7 @@ const usedFallback = computed(() => props.route.stats.endpoints.some(e => !e.inc
 
 <style scoped>
 .summary { margin: 0 0 0.75rem; color: var(--muted); font-size: 0.9rem; }
+.notice { margin: 0 0 0.75rem; color: var(--warn-fg); font-size: 0.875rem; }
 .badge {
   margin-left: 0.5rem;
   padding: 0.1rem 0.5rem;
