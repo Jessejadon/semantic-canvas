@@ -269,6 +269,54 @@ Works with a maker QID: 2,848. With a mapped AAT hub: 5,222. **With either: 5,43
 4. **Wikidata endpoint:** `https://query.wikidata.org/sparql` by default. On HTTP 429 or 5xx, fall back to QLever (`https://qlever.cs.uni-freiburg.de/api/wikidata`). Both are configurable through `runtimeConfig` / `.env`. A **timeout (>5 s) is not retried**: it shows the visual timeout warning from goal 2. Requests carry a generic `User-Agent` and are spaced out to avoid 429s. *(Sections 5, 8, 9c.)*
 5. **No open or blacklist mode by default.** It may be offered as an explicit "open" contrast mode. *(Section 7.)*
 
+## Implementation notes (5 December 2026, while building `/api/path`)
+
+These findings came from running the real API (`server/utils/sparql/`) against the live endpoints. They changed two details of the design above.
+
+**1. The AAT/TGN → Wikidata lookup moved out of the request.**
+- Timing the same lookup query (8 AAT IDs and 2 TGN IDs) on `query.wikidata.org`:
+
+  | Variant | Time |
+  |---|---|
+  | `UNION` + `GROUP BY` (uncached) | timed out (>5 s) |
+  | AAT only | 3.0 s |
+  | TGN only | 12.0 s |
+  | `VALUES (?p ?id)` pairs | 6.0 s |
+  | `UNION` + `GROUP BY` (repeat, cached) | 0.3 s |
+
+- This is a fixed vocabulary alignment, not route finding, so it is now built once by `pnpm data:wikidata-map` (`scripts/build-wikidata-mapping.mjs`, with retries and fallback) into `server/data/getty-wikidata.json`.
+- Result: 516 of 630 AAT concepts and 131 of 203 TGN places used by DMG are mapped. The build itself hit an HTTP 502 and an HTTP 429 and needed its retries.
+
+**2. The bridge query was split, and places were removed from the expensive variant.**
+- Bridge query timings (`docs/spikes/bridge.mjs`):
+
+  | Pair | All hubs, WDQS | All hubs, QLever | Without places, WDQS | Without places, QLever |
+  |---|---|---|---|---|
+  | Coupe → Zetel | timeout (15 s) | 4.8 s | 9.8 s | HTTP 429 |
+  | Coupe → Asters | 6.3 s | 1.5 s | 2.3 s | 0.6 s |
+  | Vaas → Coupe | 5.5 s | 1.0 s | 2.7 s | 0.8 s |
+
+- **Anchoring the bridge on a maker** (`docs/spikes/bridge2.mjs`: works *by* the maker that share any hub with the other work) took 0.6–4.1 s on WDQS and found a bridge for 3 of 5 pairs.
+- New Wikidata search order:
+  1. shared hub
+  2. **maker bridge** (cheap)
+  3. maker meet-in-the-middle (cheap)
+  4. **hub bridge**: materials/techniques/types only, no places. This is the expensive last resort and the query most likely to trigger the timeout warning.
+
+**3. End-to-end results via the API** (official endpoint, QLever fallback on 429/5xx):
+
+| Pair | Result |
+|---|---|
+| *Coupe Monnaie du Pape* → *Zetel uit Villa Hohenhof* | maker bridge: → zilver ← *Spaardoos* → van de Velde →, 5.4 s total |
+| *Coupe Monnaie du Pape* → *Asters nr. 2* | maker bridge: → Wolfers ← *Kom Raisins met dienlepel* → kom →, 1.7 s (one query answered by QLever) |
+| *Zetel uit Villa Hohenhof* → *Vaas met ridderspoor* | timeout warning (hub bridge) |
+| *Asters nr. 2* → *Vaas met ridderspoor* | "no route" (no maker QIDs; hub bridge empty) |
+| *Vaas met ridderspoor* → *Coupe Monnaie du Pape* | timeout warning; the same maker-bridge query took 0.9–3.4 s in earlier runs |
+
+The official endpoint's response times varied by a factor of 3–10 between runs for identical queries. QLever was consistently faster (see section 8). The endpoint is configurable (`NUXT_SPARQL_WIKIDATA_ENDPOINT`) if the official one is too slow during a demo.
+
+**4. Client fix:** the 5 s timeout must cover reading the response body as well as waiting for headers. A timeout while downloading the body surfaced as a generic error until `server/utils/sparql/client.ts` handled it.
+
 ## How this relates to the project goals (Linked Data & SPARQL)
 
 - **Goal 1** (*SPARQL property path query on DMG that computes the shortest path up to 6 hops and returns the intermediate nodes*): every expansion step is a SPARQL property-path query, and the route with all intermediate nodes is returned. The shortest-path search itself runs in server code across several queries, because section 3 shows that a single query cannot express routes longer than about 2 hops on this endpoint. This deviation is deliberate and documented here.
