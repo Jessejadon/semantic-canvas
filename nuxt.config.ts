@@ -24,6 +24,13 @@ export default defineNuxtConfig({
     },
   },
   compatibilityDate: '2025-07-15',
+
+  // Route cache (server/utils/sparql/cache.ts) on disk, so it survives restarts. .data/ is gitignored.
+  nitro: {
+    storage: { cache: { driver: 'fs', base: './.data/cache' } },
+    devStorage: { cache: { driver: 'fs', base: './.data/cache' } },
+  },
+
   // Formatting rules (@stylistic) on top of the code-quality rules: 2 spaces, single quotes, no semicolons.
   eslint: { config: { stylistic: true } },
 })

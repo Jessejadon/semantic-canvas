@@ -44,6 +44,10 @@ export interface Route {
     /** Endpoints that actually answered (shows when the QLever fallback was used). */
     endpoints: string[]
     strategy?: WikidataStrategy
+    /** ISO time at which the route was computed (set by the route cache). */
+    computedAt?: string
+    /** True when this response came from the server cache instead of fresh SPARQL queries. */
+    cached?: boolean
   }
 }
 

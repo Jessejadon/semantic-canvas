@@ -1,11 +1,11 @@
 // POST /api/path { from, to, source } → the route between two DMG works, as data and as JSON-LD.
 import type { PathErrorData, PathRequest, Route } from '#shared/types/route'
+import { findRouteCached } from '../utils/sparql/cache'
 import { SparqlHttpError, SparqlTimeoutError } from '../utils/sparql/client'
 import { sparqlConfig } from '../utils/sparql/config'
-import { findDmgRoute, isDmgWork } from '../utils/sparql/dmg'
+import { isDmgWork } from '../utils/sparql/dmg'
 import { NoRouteError, NoWikidataLinkError } from '../utils/sparql/errors'
 import { routeToJsonLd, type RouteJsonLd } from '../utils/sparql/jsonld'
-import { findWikidataRoute } from '../utils/sparql/wikidata'
 
 function fail(statusCode: number, data: PathErrorData): never {
   throw createError({ statusCode, statusMessage: data.message, data })
@@ -22,9 +22,7 @@ export default defineEventHandler(async (event): Promise<{ route: Route, jsonld:
 
   const config = sparqlConfig(event)
   try {
-    const route = source === 'dmg'
-      ? await findDmgRoute(config.dmg, from, to)
-      : await findWikidataRoute(config.dmg, config.wikidata, from, to)
+    const route = await findRouteCached(config, source, from, to)
     return { route, jsonld: routeToJsonLd(route, useRuntimeConfig(event).public.siteUrl) }
   }
   catch (err) {

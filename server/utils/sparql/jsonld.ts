@@ -30,6 +30,8 @@ export function routeToJsonLd(route: Route, siteUrl: string) {
       'position': { '@type': 'xsd:integer' },
       'queries': { '@type': 'xsd:integer' },
       'durationMs': { '@type': 'xsd:integer' },
+      'computedAt': { '@type': 'xsd:dateTime' },
+      'cached': { '@type': 'xsd:boolean' },
     },
     '@type': 'SemanticRoute',
     'source': route.source,
@@ -40,6 +42,8 @@ export function routeToJsonLd(route: Route, siteUrl: string) {
     'queries': route.stats.queries,
     'durationMs': route.stats.durationMs,
     'endpoint': route.stats.endpoints,
+    'computedAt': route.stats.computedAt,
+    'cached': route.stats.cached,
     'nodes': route.nodes.map(node => ({
       '@id': node.id,
       '@type': TYPE_OF_KIND[node.kind],
