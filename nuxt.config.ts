@@ -2,6 +2,27 @@
 export default defineNuxtConfig({
   modules: ['@nuxt/eslint'],
   devtools: { enabled: true },
+
+  // Every value can be overridden in .env with NUXT_<KEY> (see .env.example).
+  runtimeConfig: {
+    sparql: {
+      // Design Museum Gent data lives on the Stad Gent Virtuoso endpoint (docs/sparql-research.md §1).
+      dmgEndpoint: 'https://stad.gent/sparql',
+      dmgGraph: 'http://stad.gent/ldes/dmg',
+      dmgTimeoutMs: 30000,
+      // Official Wikidata endpoint first; QLever only on HTTP 429/5xx, never after a timeout (§8, §9c).
+      wikidataEndpoint: 'https://query.wikidata.org/sparql',
+      wikidataFallbackEndpoint: 'https://qlever.cs.uni-freiburg.de/api/wikidata',
+      wikidataTimeoutMs: 5000,
+      // Minimum gap between two Wikidata requests: bursts get HTTP 429.
+      wikidataMinIntervalMs: 400,
+      // Wikimedia asks for a descriptive User-Agent. Put contact details here via .env, not in code.
+      userAgent: 'SemanticCanvas/0.1 (student project)',
+    },
+    public: {
+      siteUrl: 'http://localhost:3000',
+    },
+  },
   compatibilityDate: '2025-07-15',
   // Formatting rules (@stylistic) on top of the code-quality rules: 2 spaces, single quotes, no semicolons.
   eslint: { config: { stylistic: true } },
