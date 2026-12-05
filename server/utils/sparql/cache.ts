@@ -6,6 +6,8 @@ import { findDmgRoute, type DmgConfig } from './dmg'
 import { findWikidataRoute, type WikidataConfig } from './wikidata'
 
 const ONE_DAY_SECONDS = 60 * 60 * 24
+/** Bump when the route-finding rules change, so routes cached under the old rules are not served. */
+const CACHE_VERSION = 2
 
 interface SparqlConfigs {
   dmg: DmgConfig
@@ -32,7 +34,7 @@ const cachedRoute = defineCachedFunction(
     swr: false,
     // Only source + direction identify a route. Hashed because IRIs contain ':' and '/', which storage drivers treat as separators.
     getKey: (_configs: SparqlConfigs, source: DataSource, from: string, to: string) =>
-      `${source}-${createHash('sha256').update(`${source}\n${from}\n${to}`).digest('hex').slice(0, 32)}`,
+      `v${CACHE_VERSION}-${source}-${createHash('sha256').update(`${source}\n${from}\n${to}`).digest('hex').slice(0, 32)}`,
   },
 )
 

@@ -28,8 +28,11 @@ export interface RouteStep {
   source: DataSource
 }
 
-/** Wikidata search strategies, tried in this order (cheapest and most specific first). */
-export type WikidataStrategy = 'sharedHub' | 'makerBridge' | 'makerMeetInMiddle' | 'hubBridge'
+/**
+ * Wikidata search strategies, tried in this order (cheapest and most specific first).
+ * Each one passes through at least one Wikidata work; a hub both works already share is not enough.
+ */
+export type WikidataStrategy = 'makerBridge' | 'makerMeetInMiddle' | 'hubBridge'
 
 export interface Route {
   source: DataSource
@@ -66,7 +69,11 @@ export interface PathRequest {
 
 /** `data` of an error response from POST /api/path */
 export interface PathErrorData {
-  reason: 'timeout' | 'noRoute' | 'noWikidataLink' | 'upstream' | 'badRequest'
+  reason: 'timeout' | 'noRoute' | 'noWikidataLink' | 'noWikidataRoute' | 'upstream' | 'badRequest'
   message: string
   timeoutMs?: number
+  /** noWikidataRoute: labels of the hubs both works already share in DMG. */
+  sharedHubs?: string[]
+  /** noWikidataRoute: the strategies that actually queried Wikidata. */
+  tried?: WikidataStrategy[]
 }

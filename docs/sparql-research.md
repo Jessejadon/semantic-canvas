@@ -260,10 +260,12 @@ Works with a maker QID: 2,848. With a mapped AAT hub: 5,222. **With either: 5,43
 1. **Endpoints of a route are always two DMG works.**
 2. **DMG mode:** bidirectional BFS in server code over the five semantic hop types. Each step is one small SPARQL query (`VALUES` frontier + 5-way `UNION` of property paths), with a maximum of 6 semantic hops. Object versions are collapsed to stable IDs; `projectcest.be` hubs are excluded. *(Sections 1, 3, 4, 9a.)*
 3. **Wikidata mode:** the same two DMG works. The route passes through Wikidata via the works' mapped hubs: makers through `owl:sameAs`, AAT concepts through P1014, TGN places through P1667 (not yet tested). Only the five mirrored relationship types are used. Search order, stopping at the first hit:
-   1. shared mapped hub → 2 hops;
-   2. bridge work (one query) → 4 hops;
-   3. maker meet-in-the-middle (only when both works have a maker QID) → 6 hops;
+   1. maker bridge → 4 hops;
+   2. maker meet-in-the-middle (only when both works have a maker QID) → 6 hops;
+   3. hub bridge (materials, techniques, types) → 4 hops;
    4. otherwise the UI says "geen route via Wikidata".
+
+   Every Wikidata route passes through **at least one Wikidata work**. A hub that both works already share is the DMG route, so it is not an answer in Wikidata mode (implementation note 5).
 
    *(Sections 5–9.)*
 4. **Wikidata endpoint:** `https://query.wikidata.org/sparql` by default. On HTTP 429 or 5xx, fall back to QLever (`https://qlever.cs.uni-freiburg.de/api/wikidata`). Both are configurable through `runtimeConfig` / `.env`. A **timeout (>5 s) is not retried**: it shows the visual timeout warning from goal 2. Requests carry a generic `User-Agent` and are spaced out to avoid 429s. *(Sections 5, 8, 9c.)*
@@ -317,6 +319,22 @@ The official endpoint's response times varied by a factor of 3–10 between runs
 
 **4. Client fix:** the 5 s timeout must cover reading the response body as well as waiting for headers. A timeout while downloading the body surfaced as a generic error until `server/utils/sparql/client.ts` handled it.
 
+**5. A shared hub is not a Wikidata route.**
+- *Vaas met landschap* (Cristallerie Gallé) → *Alterego nr. 212* (onbekend / Alterego) returned the 2-hop shared-hub route *→ vaas (Q191851) ←* in Wikidata mode. That is exactly the DMG route, and **no Wikidata query was sent**, so the toggle (goal 3) compared nothing.
+- What these two works offer Wikidata:
+
+  | Hub type | Vaas met landschap | Alterego nr. 212 |
+  |---|---|---|
+  | Maker | Cristallerie Gallé: no `owl:sameAs` | "onbekend": only a ULAN IRI (500471379), no QID; Alterego: none |
+  | Technique | etsen, blazen: no P1014 match | none |
+  | Place | Nancy (Q40898) | Amsterdam (Q727), Tsjechië (Q213) |
+  | Object type | vaas (shared) | vaas (shared) |
+
+- A place bridge was tested as well: Wikidata has only **6 works** with P1071 = Nancy, and **no vases** with P1071 in Nancy, Amsterdam or Tsjechië (0.7 s). Not worth an extra strategy.
+- Across DMG, 181 of 462 makers have a Wikidata QID. Another 10 have only a ULAN link.
+- **Decision:** the shared-hub strategy was removed. Shared hubs can still be one end of a bridge (a Wikidata vase by a maker of one side is a valid route), but a route must pass through a Wikidata work. When none is found, the API returns `noWikidataRoute` (HTTP 404) with the shared hubs and the strategies that ran. The UI explains this and offers a "Toon DMG-route" button. Strategies that cannot produce a pair of different hubs are skipped without a query, so this pair now fails in about 0.5 s with zero Wikidata queries.
+- The route cache key got a version prefix (`v2-`), so shared-hub routes cached under the old rules are not served.
+
 ## How this relates to the project goals (Linked Data & SPARQL)
 
 - **Goal 1** (*SPARQL property path query on DMG that computes the shortest path up to 6 hops and returns the intermediate nodes*): every expansion step is a SPARQL property-path query, and the route with all intermediate nodes is returned. The shortest-path search itself runs in server code across several queries, because section 3 shows that a single query cannot express routes longer than about 2 hops on this endpoint. This deviation is deliberate and documented here.
@@ -328,6 +346,5 @@ The official endpoint's response times varied by a factor of 3–10 between runs
 
 - **Ranking:** shared hubs should be ranked by global rarity (the planned *predicate weight* / inverse frequency), so generic hubs like "work of art" don't win.
 - **TGN places → Wikidata** (P1667) is untested.
-- **Pairs without a Wikidata route** (e.g. *Asters nr. 2* → *Vaas met ridderspoor*) need a clear message in the UI.
 - **Rate limits:** both Wikidata endpoints returned 429 under bursts. The production code needs spacing and backoff.
 - **Labels:** many Wikidata works have no Dutch label. Use `nl` and fall back to `en`.

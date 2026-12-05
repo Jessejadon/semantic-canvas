@@ -12,7 +12,6 @@ const HOP_LABEL: Record<HopType, string> = {
 }
 
 const STRATEGY_LABEL: Record<WikidataStrategy, string> = {
-  sharedHub: 'gedeeld kenmerk',
   makerBridge: 'via een werk van een maker',
   makerMeetInMiddle: 'via werken van beide makers',
   hubBridge: 'via een werk met gedeelde kenmerken',

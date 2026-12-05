@@ -17,6 +17,15 @@ const elapsed = ref(0)
 const result = ref<PathResponse | null>(null)
 const failure = ref<PathErrorData | null>(null)
 
+const FAILURE_TITLE: Record<PathErrorData['reason'], string> = {
+  timeout: 'Time-out',
+  noRoute: 'Geen route',
+  noWikidataLink: 'Geen Wikidata-koppeling',
+  noWikidataRoute: 'Geen route via Wikidata',
+  upstream: 'Fout',
+  badRequest: 'Fout',
+}
+
 const canSearch = computed(() => !!from.value && !!to.value && from.value.id !== to.value.id && !loading.value)
 
 let ticker: ReturnType<typeof setInterval> | undefined
@@ -118,8 +127,16 @@ onBeforeUnmount(() => clearInterval(ticker))
       class="alert error"
       role="alert"
     >
-      <strong>{{ failure.reason === 'noRoute' ? 'Geen route' : failure.reason === 'noWikidataLink' ? 'Geen Wikidata-koppeling' : 'Fout' }}</strong>
+      <strong>{{ FAILURE_TITLE[failure.reason] }}</strong>
       <p>{{ failure.message }}</p>
+      <button
+        v-if="failure.reason === 'noWikidataRoute' || failure.reason === 'noWikidataLink'"
+        type="button"
+        class="secondary"
+        @click="source = 'dmg'"
+      >
+        Toon DMG-route
+      </button>
     </div>
 
     <template v-if="result">
@@ -143,6 +160,14 @@ header p { margin: 0.25rem 0 0; color: var(--muted); }
   background: var(--accent);
   color: #fff;
   font-weight: 600;
+}
+.secondary {
+  margin-top: 0.6rem;
+  padding: 0.35rem 0.9rem;
+  border: 1px solid currentcolor;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
 }
 .hint, .status { margin: 0; color: var(--muted); }
 .status { font-variant-numeric: tabular-nums; }

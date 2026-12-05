@@ -4,7 +4,7 @@ import type { HopType, Route, RouteNode, RouteStep, WikidataStrategy } from '#sh
 import gettyWikidata from '../../data/getty-wikidata.json'
 import { QueryLog, SparqlHttpError, sparqlIri, sparqlSelect, type SparqlRow } from './client'
 import { agentWikidataIds, DMG_HOP_PATHS, dmgLabels, hubsOfWork, nodeKindOf, type DmgConfig, type WorkHub } from './dmg'
-import { NoRouteError, NoWikidataLinkError } from './errors'
+import { NoWikidataLinkError, NoWikidataRouteError } from './errors'
 
 export interface WikidataConfig {
   endpoint: string
@@ -117,19 +117,20 @@ interface Candidate {
 const dmgStep = (hop: HopType) => ({ hop, property: DMG_HOP_PATHS[hop], source: 'dmg' as const })
 const wdStep = (propertyIri: string) => ({ hop: hopOfProperty(propertyIri), property: `wdt:${propertyId(propertyIri)}`, source: 'wikidata' as const })
 
-/** Strategy 1 — both works share a hub that exists in Wikidata: work A → hub ← work B. */
-function sharedHub(from: string, to: string, a: MappedHub[], b: MappedHub[]): Candidate | null {
-  const shared = a
-    .flatMap(ha => b.filter(hb => hb.qid === ha.qid).map(hb => ({ ha, hb })))
-    .sort((x, y) => HOP_RANK[x.ha.hop] - HOP_RANK[y.ha.hop])[0]
-  if (!shared) return null
-  return {
-    strategy: 'sharedHub',
-    ids: [from, shared.ha.hub, to],
-    steps: [dmgStep(shared.ha.hop), dmgStep(shared.hb.hop)],
-    wikidataNodes: new Map(),
-  }
+/**
+ * DMG hubs that both works already share (e.g. "vaas"). A shared hub is the DMG route itself, so it is
+ * never a Wikidata answer on its own; it can still be one end of a bridge through a Wikidata work.
+ */
+function sharedHubs(a: MappedHub[], b: MappedHub[]): string[] {
+  const qidsB = new Set(b.map(h => h.qid))
+  return [...new Set(a.filter(h => qidsB.has(h.qid)).map(h => h.hub))]
 }
+
+/** True when the two hub lists contain at least one pair of different QIDs (the bridges need ?ha != ?hb). */
+const hasDistinctPair = (a: MappedHub[], b: MappedHub[]) => a.some(ha => b.some(hb => hb.qid !== ha.qid))
+
+/** Strategies that actually sent a query, for the "no route via Wikidata" explanation. */
+type Tried = WikidataStrategy[]
 
 const qidValues = (hubs: MappedHub[]) => [...new Set(hubs.map(h => h.qid))].map(sparqlIri).join(' ')
 
@@ -157,13 +158,14 @@ function bestBridge(
 }
 
 /**
- * Strategy 2 — maker bridge: a Wikidata work BY a maker of one side that shares any hub with the other side.
+ * Strategy 1 — maker bridge: a Wikidata work BY a maker of one side that shares any hub with the other side.
  * A → maker ← work → hub ← B. Anchored on a maker (a few hundred works), so it stays well under 5 s.
  */
-async function makerBridge(cfg: WikidataConfig, log: QueryLog, from: string, to: string, a: MappedHub[], b: MappedHub[]): Promise<Candidate | null> {
+async function makerBridge(cfg: WikidataConfig, log: QueryLog, tried: Tried, from: string, to: string, a: MappedHub[], b: MappedHub[]): Promise<Candidate | null> {
   for (const [anchorSide, makers, other] of [['a', a, b], ['b', b, a]] as const) {
     const anchors = makers.filter(h => h.hop === 'maker')
-    if (!anchors.length) continue
+    if (!anchors.length || !hasDistinctPair(anchors, other)) continue
+    if (!tried.includes('makerBridge')) tried.push('makerBridge')
     const rows = await select(cfg, log, `
 SELECT ?work ?pa ?ha ?pb ?hb WHERE {
   VALUES ?ha { ${qidValues(anchors)} }
@@ -182,16 +184,18 @@ LIMIT 200`)
 }
 
 /**
- * Strategy 4 (last resort) — hub bridge: a Wikidata work that shares a material/technique/type with BOTH works.
+ * Strategy 3 (last resort) — hub bridge: a Wikidata work that shares a material/technique/type with BOTH works.
  * A → hubA ← work → hubB ← B (§9d). Expensive: hubs like "silver" or "vase" have tens of thousands of
  * works, so this is the query most likely to hit the 5 s timeout. Places are left out: they made it
  * 2–3× slower (France, Belgium, … are huge).
  */
-async function hubBridge(cfg: WikidataConfig, log: QueryLog, from: string, to: string, a: MappedHub[], b: MappedHub[]): Promise<Candidate | null> {
+async function hubBridge(cfg: WikidataConfig, log: QueryLog, tried: Tried, from: string, to: string, a: MappedHub[], b: MappedHub[]): Promise<Candidate | null> {
   const usable = (hubs: MappedHub[]) => hubs.filter(h => h.hop !== 'maker' && h.hop !== 'place')
   const ha = usable(a)
   const hb = usable(b)
-  if (!ha.length || !hb.length) return null
+  // Two works that only have "vaas" in common leave no pair to bridge: skip the (expensive) query.
+  if (!hasDistinctPair(ha, hb)) return null
+  tried.push('hubBridge')
   const rows = await select(cfg, log, `
 SELECT ?work ?pa ?ha ?pb ?hb WHERE {
   VALUES ?ha { ${qidValues(ha)} }
@@ -207,14 +211,15 @@ LIMIT 200`)
 }
 
 /**
- * Strategy 3 — maker meet in the middle (§8): for each side, the makers' Wikidata works and their
+ * Strategy 2 — maker meet in the middle (§8): for each side, the makers' Wikidata works and their
  * material/technique/place/type; intersect in code. A → maker ← workA → hub ← workB → maker ← B.
  * Only makers are expanded: material hubs are far too large (§9d).
  */
-async function makerMeetInMiddle(cfg: WikidataConfig, log: QueryLog, from: string, to: string, a: MappedHub[], b: MappedHub[]): Promise<Candidate | null> {
+async function makerMeetInMiddle(cfg: WikidataConfig, log: QueryLog, tried: Tried, from: string, to: string, a: MappedHub[], b: MappedHub[]): Promise<Candidate | null> {
   const makersA = a.filter(h => h.hop === 'maker')
   const makersB = b.filter(h => h.hop === 'maker')
   if (!makersA.length || !makersB.length) return null
+  tried.push('makerMeetInMiddle')
 
   const side = (makers: MappedHub[]) => select(cfg, log, `
 SELECT ?maker ?mp ?work ?hp ?hub WHERE {
@@ -286,12 +291,18 @@ export async function findWikidataRoute(dmg: DmgConfig, wd: WikidataConfig, from
   if (!hubsA.length) throw new NoWikidataLinkError(from)
   if (!hubsB.length) throw new NoWikidataLinkError(to)
 
+  // Every Wikidata-mode route passes through at least one Wikidata work: a hub the two works already
+  // share is the DMG route, so it is not an answer here (docs/sparql-research.md §10).
   // Cheapest and most specific first; the expensive hub bridge is the last resort.
-  const candidate = sharedHub(from, to, hubsA, hubsB)
-    ?? await makerBridge(wd, log, from, to, hubsA, hubsB)
-    ?? await makerMeetInMiddle(wd, log, from, to, hubsA, hubsB)
-    ?? await hubBridge(wd, log, from, to, hubsA, hubsB)
-  if (!candidate) throw new NoRouteError('No route through Wikidata between these works')
+  const tried: Tried = []
+  const candidate = await makerBridge(wd, log, tried, from, to, hubsA, hubsB)
+    ?? await makerMeetInMiddle(wd, log, tried, from, to, hubsA, hubsB)
+    ?? await hubBridge(wd, log, tried, from, to, hubsA, hubsB)
+  if (!candidate) {
+    const shared = sharedHubs(hubsA, hubsB)
+    const labels = await dmgLabels(dmg, log, shared)
+    throw new NoWikidataRouteError(shared.map(hub => labels.get(hub) ?? hub), tried)
+  }
 
   const wikidataIds = [...candidate.wikidataNodes.keys()]
   const dmgIds = candidate.ids.filter(id => !candidate.wikidataNodes.has(id))
