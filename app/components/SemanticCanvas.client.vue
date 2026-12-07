@@ -7,9 +7,12 @@
 // - goal 4: drag and drop: grab a node, drag it, let go and the physics takes over again
 // - goal 5: Semantic Overlay: a button pauses the simulation and draws clear, static labels on the nodes
 // A click on a node (press and release without dragging) opens its page: the museum's object page or Wikidata.
+// The generative look (seeded thread bundles, flowing particles with trails, work glyphs) is computed in
+// app/utils/routeArt.ts. DMG links are woven threads; links through Wikidata are stippled, on a cooler ground.
 // Client-only (*.client.vue): p5 needs the browser. Instance mode, removed again on unmount.
 import type p5 from 'p5'
 import type { HopType, NodeKind, Route, RouteNode, RouteStep } from '#shared/types/route'
+import type { BundleStyle, Point } from '~/utils/routeArt'
 
 const props = defineProps<{ route: Route }>()
 
@@ -31,6 +34,8 @@ const FALLBACK_WEIGHT = 0.5
 
 const COLORS = {
   background: '#fafaf7',
+  /** Wikidata routes: a cooler ground, so the two sources read as two series. */
+  backgroundWikidata: '#f3f5f9',
   work: '#2f5d50',
   wikidata: '#3366cc',
   label: '#1d1d1b',
@@ -76,10 +81,12 @@ function canvasSize(): { width: number, height: number } {
   return { width, height: Math.round(height) }
 }
 
-/** Goal 2: line thickness grows with the predicate weight (rarer link = thicker line), relative to the canvas size. */
-const edgeWidth = (step: RouteStep, unit: number) => unit * (0.1 + 0.6 * (step.weight ?? FALLBACK_WEIGHT))
-
-interface Point { x: number, y: number }
+/**
+ * Goal 2: half the width of a connection's thread bundle grows with the predicate weight (rarer link = wider,
+ * denser bundle; the thread count grows too, see threadCount), relative to the canvas size.
+ */
+const bundleHalfWidth = (weight: number, unit: number) => unit * (0.6 + 2.2 * weight)
+const weightOf = (step: RouteStep | undefined) => step?.weight ?? FALLBACK_WEIGHT
 
 /**
  * What the canvas draws as one connection: work → hub → work. Both halves always share the hub (and so its
@@ -112,18 +119,8 @@ function connectionsOf(route: Route): Connection[] {
   return connections
 }
 
-/** Points along the curve from a to b through h: a quadratic Bézier whose control point puts h exactly halfway. */
-function curvePoints(a: Point, h: Point, b: Point, segments = 24): Point[] {
-  const c = { x: 2 * h.x - (a.x + b.x) / 2, y: 2 * h.y - (a.y + b.y) / 2 }
-  return Array.from({ length: segments + 1 }, (_, k) => {
-    const t = k / segments
-    const u = 1 - t
-    return { x: u * u * a.x + 2 * u * t * c.x + t * t * b.x, y: u * u * a.y + 2 * u * t * c.y + t * t * b.y }
-  })
-}
-
 /** Distance from point (px, py) to the segment a–b, for hovering a connection. */
-function distanceToSegment(px: number, py: number, a: { x: number, y: number }, b: { x: number, y: number }): number {
+function distanceToSegment(px: number, py: number, a: Point, b: Point): number {
   const dx = b.x - a.x
   const dy = b.y - a.y
   const lengthSquared = dx * dx + dy * dy
@@ -148,19 +145,57 @@ function createSketch(p: p5) {
     return hop ? HOP_COLOR[hop] : COLORS.muted
   }
 
-  function drawNode(node: RouteNode, hop: HopType | undefined, x: number, y: number, r: number, hovered: boolean) {
+  /** The 2D context, for line dashes (the default renderer is 2D). */
+  const context = () => p.drawingContext as CanvasRenderingContext2D
+
+  /** A hub: the knot where its thread bundle is tied. The shape tells the kind (maker, place, concept). */
+  function drawHub(node: RouteNode, hop: HopType | undefined, x: number, y: number, r: number, hovered: boolean, ground: string) {
     const color = nodeColor(node, hop)
     p.stroke(color)
     p.strokeWeight(hovered ? 4 : 2.5)
-    p.fill(node.kind === 'work' ? color : COLORS.background)
-    // Wikidata nodes get a dashed outline, like in the route list. (2D renderer, so the context is 2D.)
-    const context = p.drawingContext as CanvasRenderingContext2D
-    context.setLineDash(node.source === 'wikidata' ? [4, 3] : [])
-    if (node.kind === 'work') p.circle(x, y, r * 2)
-    else if (node.kind === 'agent') p.square(x - r * 0.85, y - r * 0.85, r * 1.7, 3)
+    p.fill(ground)
+    // Wikidata nodes get a dashed outline, like in the route list.
+    context().setLineDash(node.source === 'wikidata' ? [4, 3] : [])
+    if (node.kind === 'agent') p.square(x - r * 0.85, y - r * 0.85, r * 1.7, 3)
     else if (node.kind === 'place') p.triangle(x, y - r, x + r, y + r * 0.8, x - r, y + r * 0.8)
     else p.quad(x, y - r, x + r, y, x, y + r, x - r, y)
-    context.setLineDash([])
+    context().setLineDash([])
+  }
+
+  /**
+   * A work: a rosette seeded by its IRI (petal count, length, turn), with petals in the colours of the
+   * relationships that touch it, around a core in the work's colour. The two ends of the route get a halo.
+   */
+  function drawWork(node: RouteNode, x: number, y: number, r: number, petalColors: string[], end: boolean, hovered: boolean, ground: string) {
+    const glyph = glyphStyle(node.id)
+    const core = nodeColor(node, undefined)
+    p.push()
+    p.translate(x, y)
+    if (end || hovered) {
+      p.noFill()
+      p.stroke(core)
+      p.strokeWeight(hovered ? 2.5 : 1)
+      p.circle(0, 0, r * (end ? 2.7 : 2.4))
+    }
+    p.rotate(glyph.rotation + glyph.spin * time)
+    p.noStroke()
+    for (let k = 0; k < glyph.petals; k++) {
+      const color = p.color(petalColors[k % petalColors.length] ?? core)
+      color.setAlpha(190)
+      p.fill(color)
+      p.ellipse(r * (0.35 + 0.3 * glyph.reach), 0, r * (0.5 + 0.6 * glyph.reach), r * 0.42)
+      p.rotate((Math.PI * 2) / glyph.petals)
+    }
+    p.fill(core)
+    p.stroke(ground)
+    p.strokeWeight(1.5)
+    context().setLineDash(node.source === 'wikidata' ? [3, 2] : [])
+    p.circle(0, 0, r * 1.05)
+    context().setLineDash([])
+    p.noStroke()
+    p.fill(ground)
+    p.circle(0, 0, r * 0.28)
+    p.pop()
   }
 
   /** Legend (top left): the relationship types in this route, and what thickness means. */
@@ -178,7 +213,7 @@ function createSketch(p: p5) {
       p.text(HOP_LABEL[hop], 40, y)
     })
     p.fill(COLORS.muted)
-    p.text('dikker = zeldzamer verband', 12, 16 + hops.length * 18)
+    p.text('breder en dichter = zeldzamer verband', 12, 16 + hops.length * 18)
   }
 
   const unitOf = () => Math.max(8, Math.min(p.width, p.height) * 0.035)
@@ -327,6 +362,28 @@ function createSketch(p: p5) {
     })
   }
 
+  // ---- the generative layer (app/utils/routeArt.ts)
+  /** Seconds of animation so far. It stands still during the Semantic Overlay and with reduced motion. */
+  let time = 0
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  /** The seeded look of each connection, rebuilt when the route changes. */
+  let bundles: BundleStyle[] = []
+  /** The particles' fading tracks, on their own layer under the threads. */
+  let trails: ReturnType<typeof p.createGraphics> | undefined
+
+  function buildBundles(route: Route) {
+    const random = seededRandom(routeSeed(route))
+    bundles = connectionsOf(route).map(connection =>
+      bundleStyle(random, Math.max(...connection.steps.map(s => weightOf(route.steps[s])))))
+  }
+
+  /** A colour from a hex string with an alpha of 0–255. */
+  function withAlpha(hex: string, alpha: number) {
+    const color = p.color(hex)
+    color.setAlpha(Math.round(Math.min(Math.max(alpha, 0), 255)))
+    return color
+  }
+
   p.setup = () => {
     const { width, height } = canvasSize()
     p.createCanvas(width, height)
@@ -349,58 +406,123 @@ function createSketch(p: p5) {
     if (!simulation || simulatedRoute !== props.route) {
       simulation = buildSimulation(props.route, p.width, p.height, simulation)
       simulatedRoute = props.route
+      buildBundles(props.route)
+      trails?.clear()
       dragging = -1
     }
     const sim = simulation
-    // Goal 5: the Semantic Overlay pauses the physics.
+    // Goal 5: the Semantic Overlay pauses the physics, and the animation with it.
+    const animating = !overlay.value && !reducedMotion
     if (!overlay.value) sim.tick()
+    if (animating) time += Math.min(p.deltaTime, 100) / 1000
     const unit = unitOf()
     const at = (i: number) => ({ x: sim.nodes[i]!.x, y: sim.nodes[i]!.y })
     // A hub's relationship type is the one of the step that reaches it.
     const hopOfNode = (i: number) => steps[i - 1]?.hop ?? steps[i]?.hop
+    const ground = props.route.source === 'wikidata' ? COLORS.backgroundWikidata : COLORS.background
 
-    p.background(COLORS.background)
+    p.background(ground)
 
-    // Each connection as points: a curve through its hub, or a straight lone step.
-    const connections = connectionsOf(props.route).map(connection => ({
-      ...connection,
-      points: connection.hub === null
-        ? [at(connection.from), at(connection.to)]
-        : curvePoints(at(connection.from), at(connection.hub), at(connection.to)),
-    }))
+    // Each connection as its centre line (a curve through its hub, or a straight lone step) and its bundle.
+    const connections = connectionsOf(props.route).map((connection, i) => {
+      const points = connection.hub === null
+        ? linePoints(at(connection.from), at(connection.to))
+        : curvePoints(at(connection.from), at(connection.hub), at(connection.to))
+      const weight = Math.max(...connection.steps.map(s => weightOf(steps[s])))
+      return { ...connection, points, normals: normalsOf(points), halfWidth: bundleHalfWidth(weight, unit), bundle: bundles[i]! }
+    })
 
     // Hover: a node wins over a connection, so nodes stay easy to point at. A dragged node stays "hovered".
     const hoveredNode = dragging >= 0 ? dragging : mouseOnCanvas() ? nodeAt(p.mouseX, p.mouseY) : -1
     let hoveredConnection = -1
     if (hoveredNode < 0 && mouseOnCanvas()) {
       connections.forEach((connection, i) => {
-        const width = Math.max(...connection.steps.map(s => edgeWidth(steps[s]!, unit)))
-        if (distanceToPolyline(p.mouseX, p.mouseY, connection.points) <= width / 2 + 4) hoveredConnection = i
+        if (distanceToPolyline(p.mouseX, p.mouseY, connection.points) <= connection.halfWidth * 0.8 + 4) hoveredConnection = i
       })
     }
 
-    // Connections (goal 2): colour = relationship type, thickness = predicate weight. A curve is drawn as its
-    // two halves, each in the style of its own step (they nearly always match; a hub reached through two
-    // different relationship types shows both).
+    // The path of every thread, at this moment.
+    const threadPaths = connections.map(connection => connection.bundle.threads.map(thread =>
+      threadPath(connection.points, connection.normals, thread, connection.halfWidth, connection.hub !== null, time)))
+    /** The step a position t (0–1) on a connection belongs to: the first half or the second. */
+    const stepAt = (connection: typeof connections[number], t: number) =>
+      steps[connection.steps[connection.steps.length === 2 && t > 0.5 ? 1 : 0]!]!
+    // Particles flow from the start work towards the end work, along their thread.
+    const particles = connections.flatMap((connection, i) => connection.bundle.particles.map((particle) => {
+      const t = (particle.phase + time * particle.speed) % 1
+      return { ...pointAt(threadPaths[i]![particle.thread]!, t), step: stepAt(connection, t), size: particle.size * (unit / 18) }
+    }))
+
+    // Trails: the particles also paint into a layer that fades a little every frame.
+    if (!trails || trails.width !== p.width || trails.height !== p.height) {
+      trails?.remove()
+      trails = p.createGraphics(p.width, p.height)
+    }
+    if (animating) {
+      // Fade a little every frame. Faint leftovers would round back to themselves forever (8-bit alpha), so
+      // every 20th frame fades harder and clears them.
+      trails.erase(p.frameCount % 20 === 0 ? 80 : 18, 0)
+      trails.rect(0, 0, trails.width, trails.height)
+      trails.noErase()
+      trails.noStroke()
+      for (const particle of particles) {
+        trails.fill(withAlpha(HOP_COLOR[particle.step.hop], 140))
+        trails.circle(particle.x, particle.y, particle.size * 0.9)
+      }
+      p.image(trails, 0, 0)
+    }
+    else if (overlay.value) {
+      trails.clear()
+    }
+
+    // Threads (goal 2): colour = relationship type; how many and how wide the bundle opens = predicate weight.
+    // Each thread is drawn as the halves of its connection, each in the style of its own step: woven lines on DMG,
+    // stippled dots where the step goes through Wikidata.
     p.noFill()
     connections.forEach((connection, i) => {
-      const half = Math.floor(connection.points.length / 2)
-      const parts = connection.steps.length === 2
-        ? [connection.points.slice(0, half + 1), connection.points.slice(half)]
-        : [connection.points]
-      parts.forEach((part, k) => {
-        const step = steps[connection.steps[k]!]!
-        p.stroke(HOP_COLOR[step.hop])
-        p.strokeWeight(edgeWidth(step, unit) + (i === hoveredConnection ? 3 : 0))
-        p.beginShape()
-        for (const point of part) p.vertex(point.x, point.y)
-        p.endShape()
+      const hovered = i === hoveredConnection
+      connection.bundle.threads.forEach((thread, k) => {
+        const path = threadPaths[i]![k]!
+        const half = Math.floor(path.length / 2)
+        const parts = connection.steps.length === 2 ? [path.slice(0, half + 1), path.slice(half)] : [path]
+        parts.forEach((part, h) => {
+          const step = steps[connection.steps[h]!]!
+          const stippled = step.source === 'wikidata'
+          p.stroke(withAlpha(HOP_COLOR[step.hop], 255 * Math.min(1, thread.alpha * (hovered ? 1.5 : 1) * (stippled ? 1.3 : 1))))
+          p.strokeWeight((thread.width + (hovered ? 0.8 : 0)) * (stippled ? 1.6 : 1))
+          p.strokeCap(p.ROUND)
+          context().setLineDash(stippled ? [0.1, 4 + thread.width * 2] : [])
+          p.beginShape()
+          for (const point of part) p.vertex(point.x, point.y)
+          p.endShape()
+        })
       })
     })
+    context().setLineDash([])
+
+    // Particle heads: a soft glow and a bright core (hidden in the overlay, where the labels need the room).
+    if (!overlay.value) {
+      p.noStroke()
+      for (const particle of particles) {
+        const color = HOP_COLOR[particle.step.hop]
+        p.fill(withAlpha(color, 50))
+        p.circle(particle.x, particle.y, particle.size * 2.6)
+        p.fill(color)
+        if (particle.step.source === 'wikidata') p.square(particle.x - particle.size / 2, particle.y - particle.size / 2, particle.size)
+        else p.circle(particle.x, particle.y, particle.size)
+      }
+    }
 
     nodes.forEach((node, i) => {
       const { x, y } = at(i)
-      drawNode(node, node.kind === 'work' ? undefined : hopOfNode(i), x, y, radiusOf(node, unit), i === hoveredNode)
+      const r = radiusOf(node, unit)
+      if (node.kind === 'work') {
+        const petalColors = [...new Set([steps[i - 1]?.hop, steps[i]?.hop].filter(hop => hop !== undefined))].map(hop => HOP_COLOR[hop])
+        drawWork(node, x, y, r, petalColors, i === 0 || i === nodes.length - 1, i === hoveredNode, ground)
+      }
+      else {
+        drawHub(node, hopOfNode(i), x, y, r, i === hoveredNode, ground)
+      }
     })
 
     // The overlay's cards name every type themselves, so the legend and physics info make room for them.
