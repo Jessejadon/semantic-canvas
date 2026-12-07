@@ -4,8 +4,9 @@
 // - goal 2: predicate weight → line thickness, relationship type → colour
 // - goal 3: hand-written force simulation (app/utils/forceSimulation.ts); the degrees of separation set
 //   the gravity and the distance between the two works
+// - goal 4: drag and drop: grab a node, drag it, let go and the physics takes over again
 // Client-only (*.client.vue): p5 needs the browser. Instance mode, removed again on unmount.
-// Dragging and the Semantic Overlay (goals 4–5) come next.
+// The Semantic Overlay (goal 5) comes next.
 import type p5 from 'p5'
 import type { HopType, NodeKind, Route, RouteNode, RouteStep } from '#shared/types/route'
 
@@ -123,6 +124,57 @@ function createSketch(p: p5) {
     p.text('dikker = zeldzamer verband', 12, 16 + hops.length * 18)
   }
 
+  const unitOf = () => Math.max(8, Math.min(p.width, p.height) * 0.035)
+
+  /** Index of the node under (x, y), or -1. Later nodes are drawn on top, so they win. */
+  function nodeAt(x: number, y: number): number {
+    let found = -1
+    props.route.nodes.forEach((node, i) => {
+      const simNode = simulation?.nodes[i]
+      if (simNode && p.dist(x, y, simNode.x, simNode.y) <= radiusOf(node, unitOf()) + 4) found = i
+    })
+    return found
+  }
+
+  // ---- goal 4: drag and drop
+  /** Index of the node being dragged, or -1. */
+  let dragging = -1
+  /** Last mouse movement while dragging, so letting go can "throw" the node. */
+  let dragVelocity = { x: 0, y: 0 }
+
+  const mouseOnCanvas = () => p.mouseX >= 0 && p.mouseX <= p.width && p.mouseY >= 0 && p.mouseY <= p.height
+
+  p.mousePressed = () => {
+    // p5 reports presses anywhere on the page: only react to the canvas.
+    if (!simulation || !mouseOnCanvas()) return
+    dragging = nodeAt(p.mouseX, p.mouseY)
+    if (dragging < 0) return
+    // A pinned node ignores the forces but still pulls on its neighbours through the springs.
+    simulation.nodes[dragging]!.pinned = true
+    dragVelocity = { x: 0, y: 0 }
+    simulation.wake()
+  }
+
+  p.mouseDragged = () => {
+    const node = dragging >= 0 ? simulation?.nodes[dragging] : undefined
+    if (!node || !simulation) return
+    node.x = Math.min(Math.max(p.mouseX, 0), p.width)
+    node.y = Math.min(Math.max(p.mouseY, 0), p.height)
+    dragVelocity = { x: p.mouseX - p.pmouseX, y: p.mouseY - p.pmouseY }
+    simulation.wake()
+  }
+
+  p.mouseReleased = () => {
+    const node = dragging >= 0 ? simulation?.nodes[dragging] : undefined
+    dragging = -1
+    if (!node || !simulation) return
+    // Let go: the node rejoins the simulation with a bit of the drag's momentum.
+    node.pinned = false
+    node.vx = dragVelocity.x * 0.5
+    node.vy = dragVelocity.y * 0.5
+    simulation.wake()
+  }
+
   p.setup = () => {
     const { width, height } = canvasSize()
     p.createCanvas(width, height)
@@ -145,22 +197,19 @@ function createSketch(p: p5) {
     if (!simulation || simulatedRoute !== props.route) {
       simulation = buildSimulation(props.route, p.width, p.height, simulation)
       simulatedRoute = props.route
+      dragging = -1
     }
     const sim = simulation
     sim.tick()
-    const unit = Math.max(8, Math.min(p.width, p.height) * 0.035)
+    const unit = unitOf()
     const at = (i: number) => ({ x: sim.nodes[i]!.x, y: sim.nodes[i]!.y })
     // A hub's relationship type is the one of the step that reaches it.
     const hopOfNode = (i: number) => steps[i - 1]?.hop ?? steps[i]?.hop
 
     p.background(COLORS.background)
 
-    // Hover: a node wins over a connection, so nodes stay easy to point at.
-    let hoveredNode = -1
-    nodes.forEach((node, i) => {
-      const { x, y } = at(i)
-      if (p.dist(p.mouseX, p.mouseY, x, y) <= radiusOf(node, unit) + 4) hoveredNode = i
-    })
+    // Hover: a node wins over a connection, so nodes stay easy to point at. A dragged node stays "hovered".
+    const hoveredNode = dragging >= 0 ? dragging : mouseOnCanvas() ? nodeAt(p.mouseX, p.mouseY) : -1
     let hoveredStep = -1
     if (hoveredNode < 0) {
       steps.forEach((step, i) => {
@@ -192,7 +241,7 @@ function createSketch(p: p5) {
       const node = nodes[hoveredNode]!
       p.fill(COLORS.label)
       p.text(`${node.label}  ·  ${KIND_LABEL[node.kind]} (${node.source === 'dmg' ? 'DMG' : 'Wikidata'})`, 12, p.height - 10)
-      p.cursor(p.HAND)
+      p.cursor(dragging >= 0 ? 'grabbing' : 'grab')
     }
     else if (hoveredStep >= 0) {
       const step = steps[hoveredStep]!
@@ -205,7 +254,7 @@ function createSketch(p: p5) {
     }
     else {
       p.fill(COLORS.muted)
-      p.text(`${props.route.hops} stappen · wijs een knoop of verbinding aan`, 12, p.height - 10)
+      p.text(`${props.route.hops} stappen · wijs een knoop of verbinding aan, of sleep een knoop`, 12, p.height - 10)
       p.cursor(p.ARROW)
     }
   }
