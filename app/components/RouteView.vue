@@ -108,7 +108,7 @@ ol { list-style: none; margin: 0; padding: 0; }
   padding: 0.55rem 0.75rem;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: #fff;
+  background: var(--surface);
 }
 .node.work { border-color: var(--accent); }
 .node.wikidata { border-style: dashed; }

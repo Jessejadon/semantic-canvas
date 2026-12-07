@@ -33,13 +33,16 @@ const MIN_HEIGHT = 260
 const FALLBACK_WEIGHT = 0.5
 
 const COLORS = {
-  background: '#fafaf7',
+  // Dark, like the rest of the app (app/app.vue).
+  background: '#141716',
   /** Wikidata routes: a cooler ground, so the two sources read as two series. */
-  backgroundWikidata: '#f3f5f9',
-  work: '#2f5d50',
-  wikidata: '#3366cc',
-  label: '#1d1d1b',
-  muted: '#6b6b66',
+  backgroundWikidata: '#12151d',
+  /** Overlay label cards. */
+  card: '#1f2322',
+  work: '#5fae94',
+  wikidata: '#6f9cf0',
+  label: '#ecebe6',
+  muted: '#9b9c95',
 }
 
 const KIND_LABEL: Record<NodeKind, string> = { work: 'werk', agent: 'maker', concept: 'begrip', place: 'plaats' }
@@ -347,7 +350,7 @@ function createSketch(p: p5) {
 
       p.stroke(nodeColor(node, hop))
       p.strokeWeight(1.5)
-      p.fill(255)
+      p.fill(COLORS.card)
       p.rect(box.x, box.y, box.w, box.h, 4)
       p.noStroke()
       p.textAlign(p.LEFT, p.TOP)
@@ -615,7 +618,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: #fafaf7;
+  background: #141716;
 }
 .semantic-canvas :deep(canvas) { display: block; }
 .canvas-block { display: flex; flex-direction: column; gap: 0.5rem; }
@@ -627,9 +630,9 @@ onBeforeUnmount(() => {
   padding: 0.4rem 0.9rem;
   border: 1px solid var(--accent);
   border-radius: 6px;
-  background: #fff;
+  background: var(--surface);
   color: var(--accent);
   font-weight: 600;
 }
-.overlay-toggle[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.overlay-toggle[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 </style>

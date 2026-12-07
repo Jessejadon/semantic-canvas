@@ -165,7 +165,7 @@ input {
   border: 1px solid var(--line);
   border-radius: 6px;
   font: inherit;
-  background: #fff;
+  background: var(--surface);
 }
 input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .results {
@@ -176,7 +176,7 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   overflow-y: auto;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: #fff;
+  background: var(--surface);
 }
 .results button {
   display: flex;

@@ -7,17 +7,24 @@
 
 <style>
 :root {
-  --bg: #fafaf7;
-  --fg: #1d1d1b;
-  --muted: #6b6b66;
-  --line: #d9d8d2;
-  --accent: #2f5d50;
-  --accent-soft: #e3ece8;
-  --warn-bg: #fff4d6;
-  --warn-fg: #7a5200;
-  --error-bg: #fde8e6;
-  --error-fg: #8a1c12;
-  color-scheme: light;
+  /* One dark theme: the generative canvas and the works' photos read best on a dark ground. */
+  --bg: #111312;
+  --surface: #1a1d1c;
+  --surface-raised: #232726;
+  --fg: #ecebe6;
+  --muted: #9b9c95;
+  --line: #2f3432;
+  --accent: #6fc2a6;
+  /* Text on an accent-filled button. */
+  --on-accent: #0d1a15;
+  --accent-soft: #1c2e28;
+  --warn-bg: #2b2410;
+  --warn-fg: #f2cf72;
+  --warn-line: #6b5520;
+  --error-bg: #301917;
+  --error-fg: #f4a49a;
+  --error-line: #7a3128;
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; }

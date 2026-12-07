@@ -113,7 +113,7 @@ li { display: flex; align-items: stretch; gap: 0.4rem; }
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: #fff;
+  background: var(--surface);
   text-align: left;
 }
 .open:hover, .open:focus-visible { border-color: var(--accent); background: var(--accent-soft); outline: none; }
@@ -125,7 +125,7 @@ li { display: flex; align-items: stretch; gap: 0.4rem; }
   padding: 0 0.7rem;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: #fff;
+  background: var(--surface);
   color: var(--muted);
 }
 .remove:hover, .remove:focus-visible { border-color: var(--error-fg); color: var(--error-fg); outline: none; }

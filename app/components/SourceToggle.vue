@@ -46,7 +46,7 @@ legend {
   clip-path: inset(50%);
 }
 label { padding: 0.45rem 1rem; cursor: pointer; color: var(--accent); }
-label.active { background: var(--accent); color: #fff; }
+label.active { background: var(--accent); color: var(--on-accent); }
 label:has(input:focus-visible) { outline: 2px solid var(--fg); outline-offset: -3px; }
 input { position: absolute; opacity: 0; pointer-events: none; }
 </style>

@@ -42,7 +42,8 @@ async function copy() {
   padding: 0.45rem 0.9rem;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: #fff;
+  background: var(--surface);
+  color: var(--fg);
 }
 .panel { position: relative; margin-top: 0.5rem; }
 pre {
@@ -51,8 +52,9 @@ pre {
   overflow: auto;
   padding: 1rem;
   border-radius: 6px;
-  background: #1d1d1b;
-  color: #f0efe9;
+  border: 1px solid var(--line);
+  background: #0b0c0c;
+  color: var(--fg);
   font-size: 0.8rem;
   line-height: 1.45;
 }
@@ -61,10 +63,10 @@ pre {
   top: 0.5rem;
   right: 0.5rem;
   padding: 0.25rem 0.6rem;
-  border: 1px solid #555;
+  border: 1px solid var(--line);
   border-radius: 4px;
-  background: #2b2b29;
-  color: #f0efe9;
+  background: var(--surface-raised);
+  color: var(--fg);
   font-size: 0.8rem;
 }
 </style>

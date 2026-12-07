@@ -225,7 +225,7 @@ header p { margin: 0.25rem 0 0; color: var(--muted); }
   padding: 0.6rem 1rem;
   border: 1px solid var(--accent);
   border-radius: 6px;
-  background: #fff;
+  background: var(--surface);
   color: var(--accent);
   font-weight: 600;
 }
@@ -234,7 +234,7 @@ header p { margin: 0.25rem 0 0; color: var(--muted); }
   border: 0;
   border-radius: 6px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-weight: 600;
 }
 .secondary {
@@ -251,6 +251,6 @@ header p { margin: 0.25rem 0 0; color: var(--muted); }
 .alert { padding: 0.75rem 1rem; border-radius: 6px; }
 .alert .title { display: inline-flex; align-items: center; gap: 0.35rem; }
 .alert p { margin: 0.25rem 0 0; }
-.alert.warn { background: var(--warn-bg); color: var(--warn-fg); border: 1px solid #e8c66a; }
-.alert.error { background: var(--error-bg); color: var(--error-fg); border: 1px solid #f0b4ad; }
+.alert.warn { background: var(--warn-bg); color: var(--warn-fg); border: 1px solid var(--warn-line); }
+.alert.error { background: var(--error-bg); color: var(--error-fg); border: 1px solid var(--error-line); }
 </style>
