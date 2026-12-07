@@ -5,7 +5,8 @@
 //   itself (its source and node IRIs). The same route always makes the same piece; another route another one.
 // - Thread bundles: a connection is a bundle of thin threads instead of one line. A rarer (heavier) link gets
 //   more threads and a wider bundle, so the predicate weight still reads as "thicker" (goal 2). The threads pinch
-//   together at the works and at the hub knot, and bulge in between.
+//   together at the works and at the hub knot, and bulge in between. They sway on Perlin noise (p5's noise(),
+//   passed in by the canvas), so the motion is organic rather than a regular wave.
 // - Particles: small lights flow along the threads from the start work towards the end work, the direction of
 //   the route. Heavier links carry more of them.
 // - Work glyphs: every work is a rosette whose petal count and rotation come from its own IRI, coloured with the
@@ -44,7 +45,7 @@ export function routeSeed(route: Route): number {
 export interface Thread {
   /** Where the thread runs in the bundle, −1 to 1 (multiplied by the bundle's half-width). */
   lane: number
-  /** Phase and speed of its slow sway. */
+  /** Phase (also where the thread reads the noise field) and speed of its slow sway. */
   phase: number
   sway: number
   /** Opacity 0–1 and stroke width in px. */
@@ -146,15 +147,25 @@ export function bundleOpening(t: number, knotted: boolean): number {
   return knotted ? Math.abs(Math.sin(2 * Math.PI * t)) : Math.sin(Math.PI * t)
 }
 
+/** 3D noise in [0, 1], like p5's noise(x, y, z). */
+export type NoiseField = (x: number, y: number, z: number) => number
+
+/** Without p5 (e.g. in tests): a regular wave with the same range as the noise. */
+const waveField: NoiseField = (x, y, z) => 0.5 + 0.5 * Math.sin(z * 2 + y + x * 5)
+
+/** How far a thread may sway off its lane, as a fraction of the bundle's half-width. */
+const SWAY = 0.5
+
 /**
  * The path of one thread: the connection's centre line pushed sideways by the thread's lane, the bundle's
- * opening at that point and a slow sway in time.
+ * opening at that point and a slow sway. The sway reads a noise field: x runs along the thread (so the thread
+ * stays smooth), y is the thread's own phase (so neighbouring threads move independently) and z is time.
  */
-export function threadPath(points: Point[], normals: Point[], thread: Thread, halfWidth: number, knotted: boolean, time: number): Point[] {
+export function threadPath(points: Point[], normals: Point[], thread: Thread, halfWidth: number, knotted: boolean, time: number, noise: NoiseField = waveField): Point[] {
   const last = Math.max(points.length - 1, 1)
   return points.map((point, k) => {
     const t = k / last
-    const sway = Math.sin(time * thread.sway + thread.phase + t * 5) * 0.25
+    const sway = (noise(t * 1.6, thread.phase * 3, time * thread.sway * 0.5) - 0.5) * 2 * SWAY
     const offset = (thread.lane + sway) * halfWidth * bundleOpening(t, knotted)
     return { x: point.x + normals[k]!.x * offset, y: point.y + normals[k]!.y * offset }
   })

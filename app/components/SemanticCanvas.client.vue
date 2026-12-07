@@ -16,7 +16,7 @@
 // Client-only (*.client.vue): p5 needs the browser. Instance mode, removed again on unmount.
 import type p5 from 'p5'
 import type { HopType, NodeKind, Route, RouteNode, RouteStep } from '#shared/types/route'
-import type { BundleStyle, GlyphStyle, Point } from '~/utils/routeArt'
+import type { BundleStyle, GlyphStyle, NoiseField, Point } from '~/utils/routeArt'
 
 const props = defineProps<{ route: Route }>()
 
@@ -538,6 +538,9 @@ function createSketch(p: p5) {
       bundleStyle(random, Math.max(...connection.steps.map(s => weightOf(route.steps[s])))))
   }
 
+  /** p5's Perlin noise as the field the threads sway on (routeArt.ts stays free of p5). */
+  const swayNoise: NoiseField = (x, y, z) => p.noise(x, y, z)
+
   /** A colour from a hex string with an alpha of 0–255. */
   function withAlpha(hex: string, alpha: number) {
     const color = p.color(hex)
@@ -549,6 +552,8 @@ function createSketch(p: p5) {
     const { width, height } = canvasSize()
     p.createCanvas(width, height)
     p.textFont('system-ui, sans-serif')
+    // Two octaves of Perlin noise: smooth, with a little fine detail (p5's default of 4 makes thin threads jittery).
+    p.noiseDetail(2, 0.5)
   }
 
   /** Goal 3 made visible: the variables the degrees of separation set (top right). */
@@ -568,6 +573,8 @@ function createSketch(p: p5) {
       simulation = buildSimulation(props.route, p.width, p.height, simulation)
       simulatedRoute = props.route
       buildBundles(props.route)
+      // Seed p5's Perlin noise with the route too, so its threads always sway the same way.
+      p.noiseSeed(routeSeed(props.route))
       loadPhotos(props.route)
       trails?.clear()
       dragging = -1
@@ -624,7 +631,7 @@ function createSketch(p: p5) {
 
     // The path of every thread, at this moment.
     const threadPaths = connections.map(connection => connection.bundle.threads.map(thread =>
-      threadPath(connection.points, connection.normals, thread, connection.halfWidth, connection.hub !== null, time)))
+      threadPath(connection.points, connection.normals, thread, connection.halfWidth, connection.hub !== null, time, swayNoise)))
     /** The step a position t (0–1) on a connection belongs to: the first half or the second. */
     const stepAt = (connection: typeof connections[number], t: number) =>
       steps[connection.steps[connection.steps.length === 2 && t > 0.5 ? 1 : 0]!]!
