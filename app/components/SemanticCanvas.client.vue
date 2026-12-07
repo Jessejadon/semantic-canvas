@@ -5,14 +5,19 @@
 // - goal 3: hand-written force simulation (app/utils/forceSimulation.ts); the degrees of separation set
 //   the gravity and the distance between the two works
 // - goal 4: drag and drop: grab a node, drag it, let go and the physics takes over again
+// - goal 5: Semantic Overlay: a button pauses the simulation and draws clear, static labels on the nodes
 // Client-only (*.client.vue): p5 needs the browser. Instance mode, removed again on unmount.
-// The Semantic Overlay (goal 5) comes next.
 import type p5 from 'p5'
 import type { HopType, NodeKind, Route, RouteNode, RouteStep } from '#shared/types/route'
 
 const props = defineProps<{ route: Route }>()
 
 const container = ref<HTMLDivElement | null>(null)
+/** Goal 5: while on, the simulation is paused and every node is labelled. Read by the p5 draw loop. */
+const overlay = ref(false)
+watch(overlay, (on) => {
+  if (!on) simulation?.wake()
+})
 let sketch: p5 | undefined
 let resizeObserver: ResizeObserver | undefined
 let disposed = false
@@ -169,10 +174,92 @@ function createSketch(p: p5) {
     dragging = -1
     if (!node || !simulation) return
     // Let go: the node rejoins the simulation with a bit of the drag's momentum.
+    // During the Semantic Overlay the physics is paused, so the node stays where it was dropped.
     node.pinned = false
-    node.vx = dragVelocity.x * 0.5
-    node.vy = dragVelocity.y * 0.5
+    node.vx = overlay.value ? 0 : dragVelocity.x * 0.5
+    node.vy = overlay.value ? 0 : dragVelocity.y * 0.5
     simulation.wake()
+  }
+
+  // ---- goal 5: Semantic Overlay labels
+  interface Box { x: number, y: number, w: number, h: number }
+  /** Area two boxes have in common (0 when they don't overlap). */
+  const overlapArea = (a: Box, b: Box) =>
+    Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x))
+    * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y))
+
+  /** Shorten text with an ellipsis until it fits maxWidth at the current text size. */
+  function fitText(text: string, maxWidth: number): string {
+    if (p.textWidth(text) <= maxWidth) return text
+    let cut = text
+    while (cut.length > 1 && p.textWidth(`${cut}…`) > maxWidth) cut = cut.slice(0, -1)
+    return `${cut.trimEnd()}…`
+  }
+
+  /**
+   * One label card per node: the label and a line with its type and source. Each card is placed above,
+   * below, right or left of its node: the first spot that covers no other card, node or the hint line,
+   * or else the spot that covers the least.
+   */
+  function drawOverlayLabels(sim: ForceSimulation, nodes: RouteNode[], steps: RouteStep[], unit: number) {
+    const titleSize = 13
+    const metaSize = 11
+    const padding = 6
+    const gap = 6
+    const maxWidth = Math.min(220, p.width * 0.3)
+    const nodeBoxes: Box[] = nodes.map((node, i) => {
+      const r = radiusOf(node, unit)
+      return { x: sim.nodes[i]!.x - r, y: sim.nodes[i]!.y - r, w: r * 2, h: r * 2 }
+    })
+    // The hint line at the bottom of the canvas stays readable.
+    const placed: Box[] = [{ x: 0, y: p.height - 28, w: p.width, h: 28 }]
+
+    nodes.forEach((node, i) => {
+      const { x, y } = sim.nodes[i]!
+      const r = radiusOf(node, unit)
+      const hop = node.kind === 'work' ? undefined : (steps[i - 1]?.hop ?? steps[i]?.hop)
+      const meta = `${node.kind === 'work' ? 'werk' : hop ? HOP_LABEL[hop] : KIND_LABEL[node.kind]} · ${node.source === 'dmg' ? 'DMG' : 'Wikidata'}`
+      p.textSize(titleSize)
+      p.textStyle(p.BOLD)
+      const title = fitText(node.label, maxWidth - padding * 2)
+      const titleWidth = p.textWidth(title)
+      p.textStyle(p.NORMAL)
+      p.textSize(metaSize)
+      const w = Math.max(titleWidth, p.textWidth(meta)) + padding * 2
+      const h = titleSize + metaSize + padding * 2 + 3
+
+      const clamp = (box: Box): Box => ({
+        ...box,
+        x: Math.min(Math.max(box.x, 4), p.width - box.w - 4),
+        y: Math.min(Math.max(box.y, 4), p.height - box.h - 4),
+      })
+      const candidates = [
+        { x: x - w / 2, y: y - r - gap - h, w, h },
+        { x: x - w / 2, y: y + r + gap, w, h },
+        { x: x + r + gap, y: y - h / 2, w, h },
+        { x: x - r - gap - w, y: y - h / 2, w, h },
+      ].map(clamp)
+      const covered = (box: Box) => placed.reduce((sum, other) => sum + overlapArea(box, other), 0)
+        + nodeBoxes.reduce((sum, other, j) => sum + (j === i ? 0 : overlapArea(box, other)), 0)
+      const box = candidates.find(candidate => covered(candidate) === 0)
+        ?? candidates.reduce((best, candidate) => (covered(candidate) < covered(best) ? candidate : best))
+      placed.push(box)
+
+      p.stroke(nodeColor(node, hop))
+      p.strokeWeight(1.5)
+      p.fill(255)
+      p.rect(box.x, box.y, box.w, box.h, 4)
+      p.noStroke()
+      p.textAlign(p.LEFT, p.TOP)
+      p.fill(COLORS.label)
+      p.textSize(titleSize)
+      p.textStyle(p.BOLD)
+      p.text(title, box.x + padding, box.y + padding)
+      p.textStyle(p.NORMAL)
+      p.fill(COLORS.muted)
+      p.textSize(metaSize)
+      p.text(meta, box.x + padding, box.y + padding + titleSize + 3)
+    })
   }
 
   p.setup = () => {
@@ -200,7 +287,8 @@ function createSketch(p: p5) {
       dragging = -1
     }
     const sim = simulation
-    sim.tick()
+    // Goal 5: the Semantic Overlay pauses the physics.
+    if (!overlay.value) sim.tick()
     const unit = unitOf()
     const at = (i: number) => ({ x: sim.nodes[i]!.x, y: sim.nodes[i]!.y })
     // A hub's relationship type is the one of the step that reaches it.
@@ -231,30 +319,38 @@ function createSketch(p: p5) {
       drawNode(node, node.kind === 'work' ? undefined : hopOfNode(i), x, y, radiusOf(node, unit), i === hoveredNode)
     })
 
-    drawLegend(steps)
-    drawPhysicsInfo(sim)
+    // The overlay's cards name every type themselves, so the legend and physics info make room for them.
+    if (overlay.value) {
+      drawOverlayLabels(sim, nodes, steps, unit)
+    }
+    else {
+      drawLegend(steps)
+      drawPhysicsInfo(sim)
+    }
 
     p.noStroke()
     p.textSize(13)
+    p.textStyle(p.NORMAL)
     p.textAlign(p.LEFT, p.BOTTOM)
+    /** The bottom line, shortened so it never runs off a narrow canvas. */
+    const footer = (text: string) => p.text(fitText(text, p.width - 24), 12, p.height - 10)
     if (hoveredNode >= 0) {
       const node = nodes[hoveredNode]!
       p.fill(COLORS.label)
-      p.text(`${node.label}  ·  ${KIND_LABEL[node.kind]} (${node.source === 'dmg' ? 'DMG' : 'Wikidata'})`, 12, p.height - 10)
+      footer(`${node.label}  ·  ${KIND_LABEL[node.kind]} (${node.source === 'dmg' ? 'DMG' : 'Wikidata'})`)
       p.cursor(dragging >= 0 ? 'grabbing' : 'grab')
     }
     else if (hoveredStep >= 0) {
       const step = steps[hoveredStep]!
       p.fill(COLORS.label)
-      p.text(
-        `${HOP_LABEL[step.hop]}  ·  gewicht ${(step.weight ?? FALLBACK_WEIGHT).toFixed(2)}  ·  ${sharedByLabel(step.hubWorks)}`,
-        12, p.height - 10,
-      )
+      footer(`${HOP_LABEL[step.hop]}  ·  gewicht ${(step.weight ?? FALLBACK_WEIGHT).toFixed(2)}  ·  ${sharedByLabel(step.hubWorks)}`)
       p.cursor(p.HAND)
     }
     else {
       p.fill(COLORS.muted)
-      p.text(`${props.route.hops} stappen · wijs een knoop of verbinding aan, of sleep een knoop`, 12, p.height - 10)
+      footer(overlay.value
+        ? 'Semantic Overlay: simulatie gepauzeerd · sleep knopen om de labels te ordenen'
+        : `${props.route.hops} stappen · wijs een knoop of verbinding aan, of sleep een knoop`)
       p.cursor(p.ARROW)
     }
   }
@@ -283,12 +379,25 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div
-    ref="container"
-    class="semantic-canvas"
-    role="img"
-    :aria-label="`Semantisch canvas: ${props.route.nodes.map(n => n.label).join(' → ')}`"
-  />
+  <div class="canvas-block">
+    <div
+      ref="container"
+      class="semantic-canvas"
+      role="img"
+      :aria-label="`Semantisch canvas: ${props.route.nodes.map(n => n.label).join(' → ')}`"
+    />
+    <div class="toolbar">
+      <button
+        type="button"
+        class="overlay-toggle"
+        :aria-pressed="overlay"
+        @click="overlay = !overlay"
+      >
+        <Icon :name="overlay ? 'lucide:play' : 'lucide:tags'" />
+        {{ overlay ? 'Hervat simulatie' : 'Semantic Overlay' }}
+      </button>
+    </div>
+  </div>
 </template>
 
 <style scoped>
@@ -301,4 +410,18 @@ onBeforeUnmount(() => {
   background: #fafaf7;
 }
 .semantic-canvas :deep(canvas) { display: block; }
+.canvas-block { display: flex; flex-direction: column; gap: 0.5rem; }
+.toolbar { display: flex; justify-content: flex-end; }
+.overlay-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.9rem;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--accent);
+  font-weight: 600;
+}
+.overlay-toggle[aria-pressed="true"] { background: var(--accent); color: #fff; }
 </style>
