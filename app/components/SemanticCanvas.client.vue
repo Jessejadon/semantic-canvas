@@ -6,6 +6,7 @@
 //   the gravity and the distance between the two works
 // - goal 4: drag and drop: grab a node, drag it, let go and the physics takes over again
 // - goal 5: Semantic Overlay: a button pauses the simulation and draws clear, static labels on the nodes
+// A click on a node (press and release without dragging) opens its page: the museum's object page or Wikidata.
 // Client-only (*.client.vue): p5 needs the browser. Instance mode, removed again on unmount.
 import type p5 from 'p5'
 import type { HopType, NodeKind, Route, RouteNode, RouteStep } from '#shared/types/route'
@@ -197,6 +198,10 @@ function createSketch(p: p5) {
   let dragging = -1
   /** Last mouse movement while dragging, so letting go can "throw" the node. */
   let dragVelocity = { x: 0, y: 0 }
+  /** Where the press started: a release close to it is a click, not a drag. */
+  let pressedAt = { x: 0, y: 0 }
+  /** Mouse movement (px) below which a press and release still count as a click. */
+  const CLICK_SLOP = 4
 
   const mouseOnCanvas = () => p.mouseX >= 0 && p.mouseX <= p.width && p.mouseY >= 0 && p.mouseY <= p.height
 
@@ -208,6 +213,7 @@ function createSketch(p: p5) {
     // A pinned node ignores the forces but still pulls on its neighbours through the springs.
     simulation.nodes[dragging]!.pinned = true
     dragVelocity = { x: 0, y: 0 }
+    pressedAt = { x: p.mouseX, y: p.mouseY }
     simulation.wake()
   }
 
@@ -221,9 +227,17 @@ function createSketch(p: p5) {
   }
 
   p.mouseReleased = () => {
-    const node = dragging >= 0 ? simulation?.nodes[dragging] : undefined
+    const index = dragging
+    const node = index >= 0 ? simulation?.nodes[index] : undefined
     dragging = -1
     if (!node || !simulation) return
+    if (Math.hypot(p.mouseX - pressedAt.x, p.mouseY - pressedAt.y) < CLICK_SLOP) {
+      // A click: open the node's page. This runs inside the user's gesture, so popup blockers allow the tab.
+      node.pinned = false
+      const routeNode = props.route.nodes[index]
+      if (routeNode) window.open(routeNode.page ?? routeNode.id, '_blank', 'noopener')
+      return
+    }
     // Let go: the node rejoins the simulation with a bit of the drag's momentum.
     // During the Semantic Overlay the physics is paused, so the node stays where it was dropped.
     node.pinned = false
@@ -407,7 +421,7 @@ function createSketch(p: p5) {
     if (hoveredNode >= 0) {
       const node = nodes[hoveredNode]!
       p.fill(COLORS.label)
-      footer(`${node.label}  ·  ${KIND_LABEL[node.kind]} (${node.source === 'dmg' ? 'DMG' : 'Wikidata'})`)
+      footer(`${node.label}  ·  ${KIND_LABEL[node.kind]} (${node.source === 'dmg' ? 'DMG' : 'Wikidata'})  ·  klik om te openen`)
       p.cursor(dragging >= 0 ? 'grabbing' : 'grab')
     }
     else if (hoveredConnection >= 0) {
@@ -416,13 +430,13 @@ function createSketch(p: p5) {
       const via = connection.hub === null ? '' : `via ${nodes[connection.hub]!.label}  ·  `
       p.fill(COLORS.label)
       footer(`${via}${HOP_LABEL[step.hop]}  ·  gewicht ${(step.weight ?? FALLBACK_WEIGHT).toFixed(2)}  ·  ${sharedByLabel(step.hubWorks)}`)
-      p.cursor(p.HAND)
+      p.cursor(p.ARROW)
     }
     else {
       p.fill(COLORS.muted)
       footer(overlay.value
         ? 'Semantic Overlay: simulatie gepauzeerd · sleep knopen om de labels te ordenen'
-        : `${props.route.hops} stappen · wijs een knoop of verbinding aan, of sleep een knoop`)
+        : `${props.route.hops} stappen · wijs een knoop of verbinding aan, sleep een knoop of klik om hem te openen`)
       p.cursor(p.ARROW)
     }
   }

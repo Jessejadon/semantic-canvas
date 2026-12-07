@@ -13,27 +13,29 @@ const usedFallback = computed(() => props.route.stats.endpoints.some(e => !e.inc
 </script>
 
 <template>
-  <section
-    class="route"
-    aria-label="Gevonden route"
-  >
-    <p class="summary">
-      {{ props.route.hops }} stappen · {{ props.route.stats.queries }} SPARQL-queries ·
-      {{ (props.route.stats.durationMs / 1000).toFixed(1) }} s
-      <template v-if="props.route.stats.strategy">
-        · {{ STRATEGY_LABEL[props.route.stats.strategy] }}
-      </template>
+  <!-- The canvas shows the route; this text version stays available, folded away, for reading and accessibility. -->
+  <details class="route">
+    <summary>
+      <span class="heading">
+        <Icon
+          name="lucide:chevron-right"
+          class="chevron"
+        />
+        <Icon name="lucide:list" />
+        Route als tekst
+      </span>
+      <span class="stats">
+        {{ props.route.hops }} stappen · {{ props.route.stats.queries }} SPARQL-queries ·
+        {{ (props.route.stats.durationMs / 1000).toFixed(1) }} s
+        <template v-if="props.route.stats.strategy">
+          · {{ STRATEGY_LABEL[props.route.stats.strategy] }}
+        </template>
+      </span>
       <span
         v-if="usedFallback"
         class="badge"
       >QLever-fallback gebruikt</span>
-    </p>
-    <p
-      v-if="props.route.stats.labelsMissing"
-      class="notice"
-    >
-      Sommige Wikidata-labels konden niet geladen worden; je ziet hun Q-nummer. Zoek de route opnieuw om het nog eens te proberen.
-    </p>
+    </summary>
 
     <ol>
       <template
@@ -72,14 +74,25 @@ const usedFallback = computed(() => props.route.stats.endpoints.some(e => !e.inc
         </li>
       </template>
     </ol>
-  </section>
+  </details>
 </template>
 
 <style scoped>
-.summary { margin: 0 0 0.75rem; color: var(--muted); font-size: 0.9rem; }
-.notice { margin: 0 0 0.75rem; color: var(--warn-fg); font-size: 0.875rem; }
+.route summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  cursor: pointer;
+  list-style: none;
+}
+.route summary::-webkit-details-marker { display: none; }
+.heading { display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 700; }
+.chevron { transition: transform 0.15s; }
+.route[open] .chevron { transform: rotate(90deg); }
+.route[open] summary { margin-bottom: 0.75rem; }
+.stats { color: var(--muted); font-size: 0.875rem; }
 .badge {
-  margin-left: 0.5rem;
   padding: 0.1rem 0.5rem;
   border-radius: 999px;
   background: var(--warn-bg);

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { SavedPair } from '#shared/types/route'
 
+/** `open`: unfolded on load. The page folds the list away while a route is shown; the user can still toggle it. */
+const props = defineProps<{ open?: boolean }>()
 const emit = defineEmits<{ open: [pair: SavedPair] }>()
 
 const { pairs, loaded, remove } = useSavedPairs()
@@ -9,14 +11,24 @@ const dateFormat = new Intl.DateTimeFormat('nl-BE', { day: 'numeric', month: 'sh
 </script>
 
 <template>
-  <section
+  <details
     class="saved"
-    aria-labelledby="saved-heading"
+    :open="props.open"
   >
-    <h2 id="saved-heading">
-      <Icon name="lucide:bookmark" />
-      Bewaarde verbindingen
-    </h2>
+    <summary>
+      <h2>
+        <Icon
+          name="lucide:chevron-right"
+          class="chevron"
+        />
+        <Icon name="lucide:bookmark" />
+        Bewaarde verbindingen
+        <span
+          v-if="loaded && pairs.length"
+          class="count"
+        >{{ pairs.length }}</span>
+      </h2>
+    </summary>
 
     <!-- Nothing until localStorage is read in the browser, so the empty hint never flashes. -->
     <template v-if="loaded">
@@ -71,12 +83,23 @@ const dateFormat = new Intl.DateTimeFormat('nl-BE', { day: 'numeric', month: 'sh
         </li>
       </ul>
     </template>
-  </section>
+  </details>
 </template>
 
 <style scoped>
-.saved { display: flex; flex-direction: column; gap: 0.5rem; }
+.saved summary { cursor: pointer; list-style: none; }
+.saved summary::-webkit-details-marker { display: none; }
+.saved[open] summary { margin-bottom: 0.5rem; }
 h2 { display: flex; align-items: center; gap: 0.4rem; margin: 0; font-size: 1rem; }
+.chevron { transition: transform 0.15s; }
+.saved[open] .chevron { transform: rotate(90deg); }
+.count {
+  padding: 0 0.45rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.8rem;
+}
 .hint { margin: 0; color: var(--muted); font-size: 0.875rem; }
 ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.4rem; }
 li { display: flex; align-items: stretch; gap: 0.4rem; }

@@ -187,17 +187,26 @@ onBeforeUnmount(() => {
     </div>
 
     <template v-if="result">
+      <p
+        v-if="result.route.stats.labelsMissing"
+        class="notice"
+      >
+        Sommige Wikidata-labels konden niet geladen worden; je ziet hun Q-nummer. Zoek de route opnieuw om het nog eens te proberen.
+      </p>
       <SemanticCanvas :route="result.route" />
-      <RouteView :route="result.route" />
     </template>
 
-    <!-- Below the current route: first the answer, then the pairs to try next. The debug panel stays last. -->
-    <SavedPairs @open="openPair" />
-
-    <DebugPanel
-      v-if="result"
-      :data="result.jsonld"
+    <!-- Below the canvas: the pairs to try next (folded away while a route is searched or shown), then the route as text
+         and the raw JSON-LD for whoever wants the details. -->
+    <SavedPairs
+      :open="!result && !loading"
+      @open="openPair"
     />
+
+    <template v-if="result">
+      <RouteView :route="result.route" />
+      <DebugPanel :data="result.jsonld" />
+    </template>
   </main>
 </template>
 
@@ -238,6 +247,7 @@ header p { margin: 0.25rem 0 0; color: var(--muted); }
 }
 .hint, .status { margin: 0; color: var(--muted); }
 .status { font-variant-numeric: tabular-nums; }
+.notice { margin: 0; color: var(--warn-fg); font-size: 0.875rem; }
 .alert { padding: 0.75rem 1rem; border-radius: 6px; }
 .alert .title { display: inline-flex; align-items: center; gap: 0.35rem; }
 .alert p { margin: 0.25rem 0 0; }
