@@ -186,10 +186,10 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <RouteView
-      v-if="result"
-      :route="result.route"
-    />
+    <template v-if="result">
+      <SemanticCanvas :route="result.route" />
+      <RouteView :route="result.route" />
+    </template>
 
     <!-- Below the current route: first the answer, then the pairs to try next. The debug panel stays last. -->
     <SavedPairs @open="openPair" />
