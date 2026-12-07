@@ -78,6 +78,49 @@ function canvasSize(): { width: number, height: number } {
 /** Goal 2: line thickness grows with the predicate weight (rarer link = thicker line), relative to the canvas size. */
 const edgeWidth = (step: RouteStep, unit: number) => unit * (0.1 + 0.6 * (step.weight ?? FALLBACK_WEIGHT))
 
+interface Point { x: number, y: number }
+
+/**
+ * What the canvas draws as one connection: work → hub → work. Both halves always share the hub (and so its
+ * weight), so they are one curve with the hub as a knot on it. A step that does not fit this pattern
+ * (not expected: routes alternate work and hub) is drawn on its own.
+ */
+interface Connection {
+  from: number
+  /** Index of the hub node, or null for a lone step. */
+  hub: number | null
+  to: number
+  /** Indexes of the steps this connection draws (two, or one for a lone step). */
+  steps: number[]
+}
+
+function connectionsOf(route: Route): Connection[] {
+  const connections: Connection[] = []
+  let i = 0
+  while (i < route.steps.length) {
+    const hub = route.nodes[i + 1]
+    if (route.nodes[i]?.kind === 'work' && hub && hub.kind !== 'work' && route.nodes[i + 2]?.kind === 'work' && route.steps[i + 1]) {
+      connections.push({ from: i, hub: i + 1, to: i + 2, steps: [i, i + 1] })
+      i += 2
+    }
+    else {
+      connections.push({ from: i, hub: null, to: i + 1, steps: [i] })
+      i += 1
+    }
+  }
+  return connections
+}
+
+/** Points along the curve from a to b through h: a quadratic Bézier whose control point puts h exactly halfway. */
+function curvePoints(a: Point, h: Point, b: Point, segments = 24): Point[] {
+  const c = { x: 2 * h.x - (a.x + b.x) / 2, y: 2 * h.y - (a.y + b.y) / 2 }
+  return Array.from({ length: segments + 1 }, (_, k) => {
+    const t = k / segments
+    const u = 1 - t
+    return { x: u * u * a.x + 2 * u * t * c.x + t * t * b.x, y: u * u * a.y + 2 * u * t * c.y + t * t * b.y }
+  })
+}
+
 /** Distance from point (px, py) to the segment a–b, for hovering a connection. */
 function distanceToSegment(px: number, py: number, a: { x: number, y: number }, b: { x: number, y: number }): number {
   const dx = b.x - a.x
@@ -87,8 +130,16 @@ function distanceToSegment(px: number, py: number, a: { x: number, y: number }, 
   return Math.hypot(px - (a.x + t * dx), py - (a.y + t * dy))
 }
 
+/** Shortest distance from (px, py) to a polyline. */
+function distanceToPolyline(px: number, py: number, points: Point[]): number {
+  let best = Infinity
+  for (let k = 1; k < points.length; k++) best = Math.min(best, distanceToSegment(px, py, points[k - 1]!, points[k]!))
+  return best
+}
+
 function createSketch(p: p5) {
-  const radiusOf = (node: RouteNode, unit: number) => (node.kind === 'work' ? 1.4 : 1) * unit
+  /** Works are the main nodes; a hub is a small knot on its connection. */
+  const radiusOf = (node: RouteNode, unit: number) => (node.kind === 'work' ? 1.4 : 0.6) * unit
 
   /** A hub takes the colour of the relationship that reaches it; works keep their own colour. */
   function nodeColor(node: RouteNode, hop: HopType | undefined): string {
@@ -296,22 +347,41 @@ function createSketch(p: p5) {
 
     p.background(COLORS.background)
 
+    // Each connection as points: a curve through its hub, or a straight lone step.
+    const connections = connectionsOf(props.route).map(connection => ({
+      ...connection,
+      points: connection.hub === null
+        ? [at(connection.from), at(connection.to)]
+        : curvePoints(at(connection.from), at(connection.hub), at(connection.to)),
+    }))
+
     // Hover: a node wins over a connection, so nodes stay easy to point at. A dragged node stays "hovered".
     const hoveredNode = dragging >= 0 ? dragging : mouseOnCanvas() ? nodeAt(p.mouseX, p.mouseY) : -1
-    let hoveredStep = -1
-    if (hoveredNode < 0) {
-      steps.forEach((step, i) => {
-        if (distanceToSegment(p.mouseX, p.mouseY, at(i), at(i + 1)) <= edgeWidth(step, unit) / 2 + 4) hoveredStep = i
+    let hoveredConnection = -1
+    if (hoveredNode < 0 && mouseOnCanvas()) {
+      connections.forEach((connection, i) => {
+        const width = Math.max(...connection.steps.map(s => edgeWidth(steps[s]!, unit)))
+        if (distanceToPolyline(p.mouseX, p.mouseY, connection.points) <= width / 2 + 4) hoveredConnection = i
       })
     }
 
-    // Connections (goal 2): colour = relationship type, thickness = predicate weight.
-    steps.forEach((step, i) => {
-      const a = at(i)
-      const b = at(i + 1)
-      p.stroke(HOP_COLOR[step.hop])
-      p.strokeWeight(edgeWidth(step, unit) + (i === hoveredStep ? 3 : 0))
-      p.line(a.x, a.y, b.x, b.y)
+    // Connections (goal 2): colour = relationship type, thickness = predicate weight. A curve is drawn as its
+    // two halves, each in the style of its own step (they nearly always match; a hub reached through two
+    // different relationship types shows both).
+    p.noFill()
+    connections.forEach((connection, i) => {
+      const half = Math.floor(connection.points.length / 2)
+      const parts = connection.steps.length === 2
+        ? [connection.points.slice(0, half + 1), connection.points.slice(half)]
+        : [connection.points]
+      parts.forEach((part, k) => {
+        const step = steps[connection.steps[k]!]!
+        p.stroke(HOP_COLOR[step.hop])
+        p.strokeWeight(edgeWidth(step, unit) + (i === hoveredConnection ? 3 : 0))
+        p.beginShape()
+        for (const point of part) p.vertex(point.x, point.y)
+        p.endShape()
+      })
     })
 
     nodes.forEach((node, i) => {
@@ -340,10 +410,12 @@ function createSketch(p: p5) {
       footer(`${node.label}  ·  ${KIND_LABEL[node.kind]} (${node.source === 'dmg' ? 'DMG' : 'Wikidata'})`)
       p.cursor(dragging >= 0 ? 'grabbing' : 'grab')
     }
-    else if (hoveredStep >= 0) {
-      const step = steps[hoveredStep]!
+    else if (hoveredConnection >= 0) {
+      const connection = connections[hoveredConnection]!
+      const step = steps[connection.steps[0]!]!
+      const via = connection.hub === null ? '' : `via ${nodes[connection.hub]!.label}  ·  `
       p.fill(COLORS.label)
-      footer(`${HOP_LABEL[step.hop]}  ·  gewicht ${(step.weight ?? FALLBACK_WEIGHT).toFixed(2)}  ·  ${sharedByLabel(step.hubWorks)}`)
+      footer(`${via}${HOP_LABEL[step.hop]}  ·  gewicht ${(step.weight ?? FALLBACK_WEIGHT).toFixed(2)}  ·  ${sharedByLabel(step.hubWorks)}`)
       p.cursor(p.HAND)
     }
     else {
