@@ -2,8 +2,10 @@
 // The generative canvas: the current route drawn with p5.js.
 // - goal 1: responsive canvas (follows its container)
 // - goal 2: predicate weight → line thickness, relationship type → colour
+// - goal 3: hand-written force simulation (app/utils/forceSimulation.ts); the degrees of separation set
+//   the gravity and the distance between the two works
 // Client-only (*.client.vue): p5 needs the browser. Instance mode, removed again on unmount.
-// The layout is still a fixed zigzag; the force simulation, dragging and the Semantic Overlay (goals 3–5) come next.
+// Dragging and the Semantic Overlay (goals 4–5) come next.
 import type p5 from 'p5'
 import type { HopType, NodeKind, Route, RouteNode, RouteStep } from '#shared/types/route'
 
@@ -31,22 +33,35 @@ const COLORS = {
 const KIND_LABEL: Record<NodeKind, string> = { work: 'werk', agent: 'maker', concept: 'begrip', place: 'plaats' }
 
 /**
- * Node positions as fractions of the canvas (0–1), so a resize only rescales them.
- * Start work on the left, end work on the right; the nodes in between zigzag around the middle.
+ * Starting positions for a new simulation: nodes that were already on the canvas (e.g. the two works
+ * after toggling DMG / Wikidata) keep their place; new ones start on a zigzag from left to right.
  */
-function layout(nodes: RouteNode[]): { x: number, y: number }[] {
-  const last = Math.max(nodes.length - 1, 1)
-  return nodes.map((_, i) => ({
-    x: 0.08 + 0.84 * (i / last),
-    y: i === 0 || i === last ? 0.5 : 0.5 + (i % 2 === 1 ? -0.2 : 0.2),
-  }))
+function buildSimulation(route: Route, width: number, height: number, previous: ForceSimulation | null): ForceSimulation {
+  const last = Math.max(route.nodes.length - 1, 1)
+  const kept = new Map(previous?.nodes.map(node => [node.id, node]))
+  const nodes = route.nodes.map((node, i) => {
+    const old = kept.get(node.id)
+    return {
+      id: node.id,
+      x: old?.x ?? (0.08 + 0.84 * (i / last)) * width,
+      y: old?.y ?? (i === 0 || i === last ? 0.5 : i % 2 === 1 ? 0.3 : 0.7) * height,
+      vx: 0,
+      vy: 0,
+      pinned: false,
+    }
+  })
+  const links = route.steps.map((step, i) => ({ source: i, target: i + 1, weight: step.weight ?? FALLBACK_WEIGHT }))
+  const simulation = new ForceSimulation(nodes, links, { hops: route.hops, width, height })
+  // Without animation (prefers-reduced-motion), show the settled picture straight away.
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    for (let i = 0; i < 2000 && simulation.tick(); i++);
+  }
+  return simulation
 }
 
-let positions = layout(props.route.nodes)
-// Re-layout when the route changes (e.g. after toggling DMG / Wikidata); the canvas itself stays.
-watch(() => props.route, (route) => {
-  positions = layout(route.nodes)
-})
+let simulation: ForceSimulation | null = null
+/** The route the current simulation was built for; a different one rebuilds it on the next frame. */
+let simulatedRoute: Route | null = null
 
 function canvasSize(): { width: number, height: number } {
   const width = Math.max(container.value?.clientWidth ?? 600, 200)
@@ -114,10 +129,27 @@ function createSketch(p: p5) {
     p.textFont('system-ui, sans-serif')
   }
 
+  /** Goal 3 made visible: the variables the degrees of separation set (top right). */
+  function drawPhysicsInfo(sim: ForceSimulation) {
+    p.noStroke()
+    p.fill(COLORS.muted)
+    p.textSize(12)
+    p.textAlign(p.RIGHT, p.TOP)
+    const { hops } = sim.params
+    p.text(`${hops} graden van scheiding`, p.width - 12, 10)
+    p.text(`zwaartekracht ${sim.gravity.toFixed(4)} · afstand werken ${Math.round(separationForHops(hops) * 100)}%`, p.width - 12, 26)
+  }
+
   p.draw = () => {
     const { nodes, steps } = props.route
+    if (!simulation || simulatedRoute !== props.route) {
+      simulation = buildSimulation(props.route, p.width, p.height, simulation)
+      simulatedRoute = props.route
+    }
+    const sim = simulation
+    sim.tick()
     const unit = Math.max(8, Math.min(p.width, p.height) * 0.035)
-    const at = (i: number) => ({ x: positions[i]!.x * p.width, y: positions[i]!.y * p.height })
+    const at = (i: number) => ({ x: sim.nodes[i]!.x, y: sim.nodes[i]!.y })
     // A hub's relationship type is the one of the step that reaches it.
     const hopOfNode = (i: number) => steps[i - 1]?.hop ?? steps[i]?.hop
 
@@ -151,6 +183,7 @@ function createSketch(p: p5) {
     })
 
     drawLegend(steps)
+    drawPhysicsInfo(sim)
 
     p.noStroke()
     p.textSize(13)
@@ -185,7 +218,10 @@ onMounted(async () => {
   // Goal 1: follow the size of the container (window resize, sidebar, rotation), not only window events.
   resizeObserver = new ResizeObserver(() => {
     const { width, height } = canvasSize()
-    if (sketch && (sketch.width !== width || sketch.height !== height)) sketch.resizeCanvas(width, height)
+    if (sketch && (sketch.width !== width || sketch.height !== height)) {
+      sketch.resizeCanvas(width, height)
+      simulation?.resize(width, height)
+    }
   })
   resizeObserver.observe(container.value)
 })
