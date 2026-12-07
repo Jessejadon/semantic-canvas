@@ -198,11 +198,10 @@ const OBJECT_NUMBER_TYPE = 'https://www.projectcest.be/wiki/Publicatie:Invulboek
 const MUSEUM_OBJECT_PAGE = 'https://designmuseumgent.be/nl/object/'
 
 /**
- * Public web page per DMG work: the museum's object page, found via the inventory number.
- * The stable work IRIs do not dereference (stad.gent answers 404 "no linked data representation"),
- * unlike agent IRIs and the Getty and Wikidata IRIs, which do.
+ * The inventory number of each DMG work (e.g. "1433" or "1999-0065"): the key of the museum's object page and
+ * of its photos on beeldbank.stad.gent.
  */
-export async function workPages(cfg: DmgConfig, log: QueryLog, iris: string[]): Promise<Map<string, string>> {
+export async function workNumbers(cfg: DmgConfig, log: QueryLog, iris: string[]): Promise<Map<string, string>> {
   const works = [...new Set(iris.filter(isDmgWork))]
   if (!works.length) return new Map()
   const rows = await select(cfg, log, `
@@ -214,7 +213,17 @@ SELECT ?work (SAMPLE(?number) AS ?n) WHERE {
   }
 }
 GROUP BY ?work`)
-  return new Map(rows.map(row => [row.work!, MUSEUM_OBJECT_PAGE + encodeURIComponent(row.n!)]))
+  return new Map(rows.map(row => [row.work!, row.n!]))
+}
+
+/**
+ * Public web page per DMG work: the museum's object page, found via the inventory number.
+ * The stable work IRIs do not dereference (stad.gent answers 404 "no linked data representation"),
+ * unlike agent IRIs and the Getty and Wikidata IRIs, which do.
+ */
+export async function workPages(cfg: DmgConfig, log: QueryLog, iris: string[]): Promise<Map<string, string>> {
+  const numbers = await workNumbers(cfg, log, iris)
+  return new Map([...numbers].map(([work, number]) => [work, MUSEUM_OBJECT_PAGE + encodeURIComponent(number)]))
 }
 
 export interface WorkHub {

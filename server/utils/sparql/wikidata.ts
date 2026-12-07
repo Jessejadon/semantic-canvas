@@ -265,6 +265,12 @@ LIMIT 20000`)
   }
 }
 
+/** The image (P18) of a Wikidata item: a Commons "Special:FilePath" IRI, or null. */
+export async function wikidataImageFile(cfg: WikidataConfig, log: QueryLog, item: string): Promise<string | null> {
+  const [row] = await select(cfg, log, `SELECT ?file WHERE { ${sparqlIri(item)} wdt:P18 ?file } LIMIT 1`)
+  return row?.file ?? null
+}
+
 // ---------------------------------------------------------------- labels and entry point
 
 /** Label languages in order of preference. "mul" is Wikidata's language-independent default label. */

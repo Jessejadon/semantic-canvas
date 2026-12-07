@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import type { DataSource, Route, WikidataStrategy } from '#shared/types/route'
 import { findDmgRoute, type DmgConfig } from './dmg'
 import { NoRouteError, NoWikidataLinkError, NoWikidataRouteError } from './errors'
+import { attachImages } from './images'
 import { addPredicateWeights } from './weights'
 import { findWikidataRoute, type WikidataConfig } from './wikidata'
 
@@ -80,6 +81,7 @@ const cachedRoute = defineCachedFunction(
 /**
  * Route between two DMG works, served from the cache when possible.
  * Routes and definite "no route" answers are cached; the latter are thrown again as their original error.
+ * The works' photos are attached afterwards, from their own cache.
  * Timeouts and endpoint errors are not stored, so the next attempt queries the endpoints again
  * (and can show the timeout warning again).
  */
@@ -89,5 +91,7 @@ export async function findRouteCached(configs: SparqlConfigs, source: DataSource
   const probe: CacheProbe = { hit: true }
   const outcome = await cachedRoute(configs, source, from, to, probe)
   if ('noRoute' in outcome) throw toError(outcome.noRoute)
-  return { ...outcome.route, stats: { ...outcome.route.stats, cached: probe.hit } }
+  // Photos are looked up per work with a cache of their own (images.ts), so a cached route gets them too.
+  const route = await attachImages(configs, outcome.route)
+  return { ...route, stats: { ...route.stats, cached: probe.hit } }
 }

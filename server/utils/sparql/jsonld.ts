@@ -19,6 +19,10 @@ export function routeToJsonLd(route: Route, siteUrl: string) {
       'xsd': 'http://www.w3.org/2001/XMLSchema#',
       'label': 'rdfs:label',
       'foaf': 'http://xmlns.com/foaf/0.1/',
+      'schema': 'https://schema.org/',
+      'image': { '@id': 'schema:image' },
+      'license': { '@id': 'schema:license', '@type': '@id' },
+      'creditText': 'schema:creditText',
       'sameAs': { '@id': 'owl:sameAs', '@type': '@id' },
       'page': { '@id': 'foaf:page', '@type': '@id' },
       'start': { '@type': '@id' },
@@ -55,6 +59,16 @@ export function routeToJsonLd(route: Route, siteUrl: string) {
       'source': node.source,
       ...(node.sameAs ? { sameAs: node.sameAs } : {}),
       ...(node.page ? { page: node.page } : {}),
+      ...(node.image
+        ? {
+            image: {
+              '@id': node.image.src,
+              '@type': 'schema:ImageObject',
+              ...(node.image.license ? { license: node.image.license } : {}),
+              ...(node.image.credit ? { creditText: node.image.credit } : {}),
+            },
+          }
+        : {}),
     })),
     'steps': route.steps.map((step, i) => ({
       '@type': 'RouteStep',

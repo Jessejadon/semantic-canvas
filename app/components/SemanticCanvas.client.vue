@@ -9,10 +9,12 @@
 // A click on a node (press and release without dragging) opens its page: the museum's object page or Wikidata.
 // The generative look (seeded thread bundles, flowing particles with trails, work glyphs) is computed in
 // app/utils/routeArt.ts. DMG links are woven threads; links through Wikidata are stippled, on a cooler ground.
+// Works are shown by their photo (looked up by the server, see server/utils/sparql/images.ts) inside a ring in the
+// colours of their relationships; a work without a photo (or while it loads) is a seeded rosette.
 // Client-only (*.client.vue): p5 needs the browser. Instance mode, removed again on unmount.
 import type p5 from 'p5'
 import type { HopType, NodeKind, Route, RouteNode, RouteStep } from '#shared/types/route'
-import type { BundleStyle, Point } from '~/utils/routeArt'
+import type { BundleStyle, GlyphStyle, Point } from '~/utils/routeArt'
 
 const props = defineProps<{ route: Route }>()
 
@@ -46,6 +48,28 @@ const COLORS = {
 }
 
 const KIND_LABEL: Record<NodeKind, string> = { work: 'werk', agent: 'maker', concept: 'begrip', place: 'plaats' }
+
+/** Short name of a photo's license, for the credits ("CC0", "CC BY-NC-ND 4.0", "auteursrechtelijk beschermd"). */
+function licenseLabel(license: string): string {
+  if (/publicdomain\/zero/.test(license)) return 'CC0'
+  if (/publicdomain\/mark/.test(license)) return 'publiek domein'
+  const [, code, version] = license.match(/licenses\/([a-z-]+)\/([\d.]+)/) ?? []
+  if (code) return `CC ${code.toUpperCase()} ${version}`
+  if (/rightsstatements\.org\/vocab\/InC/.test(license)) return 'auteursrechtelijk beschermd'
+  return 'licentie'
+}
+
+/** Credit lines for the photos on the canvas: one per work with a photo. */
+const photoCredits = computed(() => props.route.nodes
+  .filter(node => node.image)
+  .map(node => ({
+    id: node.id,
+    work: node.label,
+    page: node.page ?? node.id,
+    license: node.image!.license,
+    // DMG credit lines end in "Licentie: CC0"; the license link after it says the same.
+    credit: node.image!.license ? node.image!.credit?.replace(/;?\s*Licentie:[^;]*$/i, '') : node.image!.credit,
+  })))
 
 /**
  * Starting positions for a new simulation: nodes that were already on the canvas (e.g. the two works
@@ -139,8 +163,34 @@ function distanceToPolyline(px: number, py: number, points: Point[]): number {
 }
 
 function createSketch(p: p5) {
-  /** Works are the main nodes; a hub is a small knot on its connection. */
-  const radiusOf = (node: RouteNode, unit: number) => (node.kind === 'work' ? 1.4 : 0.6) * unit
+  /** Works are the main nodes (larger with a photo); a hub is a small knot on its connection. */
+  const radiusOf = (node: RouteNode, unit: number) => (node.kind === 'work' ? (node.image ? 2.3 : 1.4) : 0.6) * unit
+
+  // ---- photos of the works
+  type Photo = Awaited<ReturnType<typeof p.loadImage>>
+  /** Per thumbnail URL: the loaded image, when it arrived (for the fade-in), or that it failed. */
+  const photos = new Map<string, { image?: Photo, loadedAt: number, failed?: boolean }>()
+  /** Photo fade-in, in ms. */
+  const PHOTO_FADE_MS = 500
+
+  /** Start loading the photos of a route. p5 asks for them with CORS, so the canvas stays exportable. */
+  function loadPhotos(route: Route) {
+    for (const node of route.nodes) {
+      const src = node.image?.src
+      if (!src || photos.has(src)) continue
+      const entry: { image?: Photo, loadedAt: number, failed?: boolean } = { loadedAt: 0 }
+      photos.set(src, entry)
+      p.loadImage(src)
+        .then((image) => {
+          entry.image = image
+          entry.loadedAt = p.millis()
+        })
+        .catch(() => {
+          // The work keeps its rosette.
+          entry.failed = true
+        })
+    }
+  }
 
   /** A hub takes the colour of the relationship that reaches it; works keep their own colour. */
   function nodeColor(node: RouteNode, hop: HopType | undefined): string {
@@ -166,20 +216,67 @@ function createSketch(p: p5) {
   }
 
   /**
-   * A work: a rosette seeded by its IRI (petal count, length, turn), with petals in the colours of the
-   * relationships that touch it, around a core in the work's colour. The two ends of the route get a halo.
+   * A work. With a photo: the photo in a disc, inside a ring of arcs in the colours of the relationships that
+   * touch it (arc count and slow turn seeded by the work's IRI). Without one: a rosette seeded the same way,
+   * petals in those colours around a core in the work's colour. The two ends of the route get a halo.
    */
-  function drawWork(node: RouteNode, x: number, y: number, r: number, petalColors: string[], end: boolean, hovered: boolean, ground: string) {
+  function drawWork(node: RouteNode, x: number, y: number, r: number, ringColors: string[], end: boolean, hovered: boolean, ground: string) {
     const glyph = glyphStyle(node.id)
     const core = nodeColor(node, undefined)
+    const photo = node.image ? photos.get(node.image.src) : undefined
     p.push()
     p.translate(x, y)
     if (end || hovered) {
       p.noFill()
       p.stroke(core)
       p.strokeWeight(hovered ? 2.5 : 1)
-      p.circle(0, 0, r * (end ? 2.7 : 2.4))
+      p.circle(0, 0, r * (end ? 2.45 : 2.25))
     }
+    if (photo?.image) drawPhotoWork(node, photo.image, photo.loadedAt, glyph, r, ringColors, core, ground)
+    else drawRosette(node, glyph, r, ringColors, core, ground)
+    p.pop()
+  }
+
+  /** The ring of relationship colours with the photo inside it (drawn around the current origin). */
+  function drawPhotoWork(node: RouteNode, image: Photo, loadedAt: number, glyph: GlyphStyle, r: number, ringColors: string[], core: string, ground: string) {
+    const ringWidth = r * 0.16
+    const gap = 0.14
+    const turn = glyph.rotation + glyph.spin * time
+    p.noFill()
+    p.strokeCap(p.SQUARE)
+    p.strokeWeight(ringWidth)
+    for (let k = 0; k < glyph.petals; k++) {
+      const start = turn + (k * Math.PI * 2) / glyph.petals
+      p.stroke(ringColors[k % ringColors.length] ?? core)
+      p.arc(0, 0, (r - ringWidth / 2) * 2, (r - ringWidth / 2) * 2, start + gap / 2, start + (Math.PI * 2) / glyph.petals - gap / 2)
+    }
+    p.strokeCap(p.ROUND)
+
+    // The photo, cropped to a disc ("cover": the shorter side fills it), fading in from the work's colour.
+    const inner = r - ringWidth - 2
+    p.noStroke()
+    p.fill(core)
+    p.circle(0, 0, inner * 2)
+    const ctx = context()
+    ctx.save()
+    ctx.beginPath()
+    ctx.arc(0, 0, inner, 0, Math.PI * 2)
+    ctx.clip()
+    ctx.globalAlpha = Math.min(1, (p.millis() - loadedAt) / PHOTO_FADE_MS)
+    const scale = (inner * 2) / Math.min(image.width, image.height)
+    p.image(image, (-image.width * scale) / 2, (-image.height * scale) / 2, image.width * scale, image.height * scale)
+    ctx.restore()
+    p.noFill()
+    p.stroke(node.source === 'wikidata' ? core : ground)
+    p.strokeWeight(node.source === 'wikidata' ? 2 : 1.5)
+    ctx.setLineDash(node.source === 'wikidata' ? [4, 3] : [])
+    p.circle(0, 0, inner * 2)
+    ctx.setLineDash([])
+  }
+
+  /** The seeded rosette of a work without a photo (drawn around the current origin). */
+  function drawRosette(node: RouteNode, glyph: GlyphStyle, r: number, petalColors: string[], core: string, ground: string) {
+    p.push()
     p.rotate(glyph.rotation + glyph.spin * time)
     p.noStroke()
     for (let k = 0; k < glyph.petals; k++) {
@@ -410,6 +507,7 @@ function createSketch(p: p5) {
       simulation = buildSimulation(props.route, p.width, p.height, simulation)
       simulatedRoute = props.route
       buildBundles(props.route)
+      loadPhotos(props.route)
       trails?.clear()
       dragging = -1
     }
@@ -598,6 +696,37 @@ onBeforeUnmount(() => {
       :aria-label="`Semantisch canvas: ${props.route.nodes.map(n => n.label).join(' → ')}`"
     />
     <div class="toolbar">
+      <details
+        v-if="photoCredits.length"
+        class="credits"
+      >
+        <summary>
+          <Icon name="lucide:camera" />
+          Fotocredits ({{ photoCredits.length }})
+        </summary>
+        <ul>
+          <li
+            v-for="credit in photoCredits"
+            :key="credit.id"
+          >
+            <a
+              :href="credit.page"
+              target="_blank"
+              rel="noopener"
+            >{{ credit.work }}</a>
+            <template v-if="credit.credit">
+              · {{ credit.credit }}
+            </template>
+            <template v-if="credit.license">
+              · <a
+                :href="credit.license"
+                target="_blank"
+                rel="noopener license"
+              >{{ licenseLabel(credit.license) }}</a>
+            </template>
+          </li>
+        </ul>
+      </details>
       <button
         type="button"
         class="overlay-toggle"
@@ -622,7 +751,12 @@ onBeforeUnmount(() => {
 }
 .semantic-canvas :deep(canvas) { display: block; }
 .canvas-block { display: flex; flex-direction: column; gap: 0.5rem; }
-.toolbar { display: flex; justify-content: flex-end; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-end; gap: 0.5rem 1rem; }
+.credits { flex: 1; min-width: 14rem; color: var(--muted); font-size: 0.8rem; }
+.credits summary { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.45rem 0; cursor: pointer; }
+.credits ul { margin: 0.25rem 0 0; padding-left: 1.1rem; }
+.credits li { margin: 0.15rem 0; }
+.credits a { color: inherit; }
 .overlay-toggle {
   display: inline-flex;
   align-items: center;

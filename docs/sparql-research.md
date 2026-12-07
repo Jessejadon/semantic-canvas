@@ -427,6 +427,13 @@ The official endpoint's response times varied by a factor of 3–10 between runs
   | 530012988 → 530010972 | 29 queries, 4.4 s | 16 queries, 1.7 s |
   | 530012988 → 530007947 | 19 queries, 1.8 s | 9 queries, 0.6 s |
 
+**10. Photos of the works** (7 December 2026).
+- The stad.gent RDF links each work to a IIIF Presentation 2 manifest (`crm:P129i_is_subject_of` → `api.collectie.gent/iiif/presentation/v2/manifest/dmg:<nr>`); 6,006 works have one. That API was unusable from the server: one 504, then a manifest in 8.1 s, then HTTP 503 within 0.1 s on every request, with any `User-Agent`.
+- DMG's own data API (`data.designmuseumgent.be/v2/id/object/<nr>`; v1 was retired on 2026-07-01) links a newer IIIF Presentation 3 manifest on **`beeldbank.stad.gent/iiif/dmg:<nr>`**, keyed by the inventory number we already look up for the museum's object page. It answered in ~0.6 s, and inventory numbers like `1999-0065` work too.
+- **Rights are set per photo** (`rights` + `requiredStatement` on each canvas). For *Halfronde, donkerpaarse schaal* the first photo is `rightsstatements.org/vocab/InC` (in copyright) and the next four are CC0. *Stoel '.03'* is CC BY-NC-ND (rights holder Maarten Van Severen). The code takes the **first openly licensed photo** (CC0, PDM, CC BY, CC BY-SA) and only falls back to another one when there is none. License and credit are kept with the photo, shown under the canvas ("Fotocredits") and written to the JSON-LD as a `schema:ImageObject`. They matter again when artworks are shared (Solid, ActivityPub).
+- Thumbnails: the manifest's `thm` size is 239 KB, so the code asks the IIIF Image service for `full/250,/0/default.jpg` (~5 KB, 0.6–1.5 s). Wikidata works use P18, turned into a 250 px thumbnail on `upload.wikimedia.org` (path from the MD5 of the file name; 250 px is a standard Wikimedia thumbnail size). Both image servers send `Access-Control-Allow-Origin: *`, so a canvas with photos can still be exported as PNG.
+- Lookups are cached per work for a week (`server/utils/sparql/images.ts`), separately from the route cache. A failed lookup is not cached; "no photo" is. Cached routes get their photos without new route queries.
+
 ## How this relates to the project goals (Linked Data & SPARQL)
 
 - **Goal 1** (*SPARQL property path query on DMG that computes the shortest path up to 6 hops and returns the intermediate nodes*): every expansion step is a SPARQL property-path query, and the route with all intermediate nodes is returned. The shortest-path search itself runs in server code across several queries, because section 3 shows that a single query cannot express routes longer than about 2 hops on this endpoint. This deviation is deliberate and documented here.

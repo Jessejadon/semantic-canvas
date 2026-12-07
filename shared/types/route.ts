@@ -7,6 +7,16 @@ export type HopType = 'maker' | 'material' | 'technique' | 'objectType' | 'place
 
 export type NodeKind = 'work' | 'agent' | 'concept' | 'place'
 
+/** A photo of a work: a small thumbnail for the canvas, with its rights as the source states them. */
+export interface WorkImage {
+  /** Thumbnail URL (CORS-enabled, so the canvas can still be exported as PNG). */
+  src: string
+  /** License IRI, e.g. https://creativecommons.org/publicdomain/zero/1.0/ (absent when the source gives none). */
+  license?: string
+  /** Credit line as the source gives it, e.g. "photographer: Foto Design Museum Gent, source: Design Museum Gent". */
+  credit?: string
+}
+
 export interface RouteNode {
   /** IRI of the entity (DMG stable ID, Getty AAT/TGN IRI or Wikidata entity IRI). */
   id: string
@@ -17,6 +27,8 @@ export interface RouteNode {
   sameAs?: string
   /** Human-readable web page, when the IRI itself does not resolve (DMG works: the museum's object page). */
   page?: string
+  /** Works only: a photo (DMG: the museum's IIIF image service; Wikidata: P18 on Wikimedia Commons). */
+  image?: WorkImage
 }
 
 export interface RouteStep {
