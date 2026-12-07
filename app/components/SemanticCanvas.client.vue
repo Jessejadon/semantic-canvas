@@ -11,6 +11,8 @@
 // app/utils/routeArt.ts. DMG links are woven threads; links through Wikidata are stippled, on a cooler ground.
 // Works are shown by their photo (looked up by the server, see server/utils/sparql/images.ts) inside a ring in the
 // colours of their relationships; a work without a photo (or while it loads) is a seeded rosette.
+// "Vergroot" expands the canvas to the whole window (true fullscreen where the browser allows it) with the route
+// as text in a side panel; hovering a row there highlights it on the canvas, and the other way round.
 // Client-only (*.client.vue): p5 needs the browser. Instance mode, removed again on unmount.
 import type p5 from 'p5'
 import type { HopType, NodeKind, Route, RouteNode, RouteStep } from '#shared/types/route'
@@ -19,6 +21,47 @@ import type { BundleStyle, GlyphStyle, Point } from '~/utils/routeArt'
 const props = defineProps<{ route: Route }>()
 
 const container = ref<HTMLDivElement | null>(null)
+const block = ref<HTMLDivElement | null>(null)
+
+// ---- expanded view
+/** True while the canvas fills the window, with the route as text beside it. */
+const expanded = ref(false)
+
+async function expand() {
+  expanded.value = true
+  document.documentElement.style.overflow = 'hidden'
+  // True fullscreen hides the browser's own bars. Not everywhere available (iPhone Safari): then the
+  // fixed layout alone fills the window.
+  try {
+    await block.value?.requestFullscreen?.()
+  }
+  catch {
+    // Refused (e.g. not allowed without a user gesture): the window-filling layout still works.
+  }
+}
+
+function collapse() {
+  expanded.value = false
+  document.documentElement.style.overflow = ''
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
+}
+
+/** Esc in true fullscreen leaves it without a keydown event: follow it. */
+function onFullscreenChange() {
+  if (!document.fullscreenElement && expanded.value) collapse()
+}
+
+/** Esc in the window-filling layout (no true fullscreen). */
+function onKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && expanded.value) collapse()
+}
+
+// ---- hover, shared between canvas and side panel
+type PanelHighlight = { kind: 'node' | 'step', index: number } | null
+/** The row hovered (or focused) in the side panel; the canvas draws it as hovered. */
+const panelHighlight = ref<PanelHighlight>(null)
+/** What the mouse points at on the canvas, as route node and step indexes; the panel marks those rows. */
+const canvasHighlight = shallowRef<{ nodes: number[], steps: number[] }>({ nodes: [], steps: [] })
 /** Goal 5: while on, the simulation is paused and every node is labelled. Read by the p5 draw loop. */
 const overlay = ref(false)
 watch(overlay, (on) => {
@@ -118,8 +161,10 @@ let simulation: ForceSimulation | null = null
 /** The route the current simulation was built for; a different one rebuilds it on the next frame. */
 let simulatedRoute: Route | null = null
 
+/** Normally the height follows the width; in the expanded view the canvas fills its whole area. */
 function canvasSize(): { width: number, height: number } {
   const width = Math.max(container.value?.clientWidth ?? 600, 200)
+  if (expanded.value) return { width, height: Math.max(MIN_HEIGHT, container.value?.clientHeight ?? MIN_HEIGHT) }
   const height = Math.max(MIN_HEIGHT, Math.min(width * ASPECT, window.innerHeight * 0.7))
   return { width, height: Math.round(height) }
 }
@@ -528,11 +573,13 @@ function createSketch(p: p5) {
       dragging = -1
     }
     const sim = simulation
+    const unit = unitOf()
+    // Keep every node whole on the canvas: the margin is the largest node (a work with a photo and its halo).
+    sim.params.margin = Math.max(...nodes.map(node => radiusOf(node, unit))) * 1.25 + 4
     // Goal 5: the Semantic Overlay pauses the physics, and the animation with it.
     const animating = !overlay.value && !reducedMotion
     if (!overlay.value) sim.tick()
     if (animating) time += Math.min(p.deltaTime, 100) / 1000
-    const unit = unitOf()
     const at = (i: number) => ({ x: sim.nodes[i]!.x, y: sim.nodes[i]!.y })
     // A hub's relationship type is the one of the step that reaches it.
     const hopOfNode = (i: number) => steps[i - 1]?.hop ?? steps[i]?.hop
@@ -550,12 +597,29 @@ function createSketch(p: p5) {
     })
 
     // Hover: a node wins over a connection, so nodes stay easy to point at. A dragged node stays "hovered".
-    const hoveredNode = dragging >= 0 ? dragging : mouseOnCanvas() ? nodeAt(p.mouseX, p.mouseY) : -1
-    let hoveredConnection = -1
-    if (hoveredNode < 0 && mouseOnCanvas()) {
+    const pointedNode = dragging >= 0 ? dragging : mouseOnCanvas() ? nodeAt(p.mouseX, p.mouseY) : -1
+    let pointedConnection = -1
+    if (pointedNode < 0 && mouseOnCanvas()) {
       connections.forEach((connection, i) => {
-        if (distanceToPolyline(p.mouseX, p.mouseY, connection.points) <= connection.halfWidth * 0.8 + 4) hoveredConnection = i
+        if (distanceToPolyline(p.mouseX, p.mouseY, connection.points) <= connection.halfWidth * 0.8 + 4) pointedConnection = i
       })
+    }
+    // Tell the side panel what the mouse points at (only when it changes: this runs every frame).
+    const pointed = pointedNode >= 0
+      ? { nodes: [pointedNode], steps: [] }
+      : pointedConnection >= 0
+        ? { nodes: [], steps: connections[pointedConnection]!.steps }
+        : { nodes: [], steps: [] }
+    if (pointed.nodes.join() !== canvasHighlight.value.nodes.join() || pointed.steps.join() !== canvasHighlight.value.steps.join()) {
+      canvasHighlight.value = pointed
+    }
+    // Without a mouse on the canvas, a row hovered in the side panel is shown as hovered.
+    let hoveredNode = pointedNode
+    let hoveredConnection = pointedConnection
+    const fromPanel = panelHighlight.value
+    if (hoveredNode < 0 && hoveredConnection < 0 && fromPanel) {
+      if (fromPanel.kind === 'node') hoveredNode = fromPanel.index
+      else hoveredConnection = connections.findIndex(connection => connection.steps.includes(fromPanel.index))
     }
 
     // The path of every thread, at this moment.
@@ -661,7 +725,7 @@ function createSketch(p: p5) {
       const node = nodes[hoveredNode]!
       p.fill(COLORS.label)
       footer(`${node.label}  ·  ${KIND_LABEL[node.kind]} (${node.source === 'dmg' ? 'DMG' : 'Wikidata'})  ·  klik om te openen`)
-      p.cursor(dragging >= 0 ? 'grabbing' : 'grab')
+      p.cursor(dragging >= 0 ? 'grabbing' : pointedNode >= 0 ? 'grab' : p.ARROW)
     }
     else if (hoveredConnection >= 0) {
       const connection = connections[hoveredConnection]!
@@ -694,26 +758,130 @@ onMounted(async () => {
     }
   })
   resizeObserver.observe(container.value)
+  document.addEventListener('fullscreenchange', onFullscreenChange)
+  window.addEventListener('keydown', onKeydown)
 })
 
 onBeforeUnmount(() => {
   disposed = true
   resizeObserver?.disconnect()
   sketch?.remove()
+  document.removeEventListener('fullscreenchange', onFullscreenChange)
+  window.removeEventListener('keydown', onKeydown)
+  if (expanded.value) collapse()
 })
 </script>
 
 <template>
-  <div class="canvas-block">
-    <div
-      ref="container"
-      class="semantic-canvas"
-      role="img"
-      :aria-label="`Semantisch canvas: ${props.route.nodes.map(n => n.label).join(' → ')}`"
-    />
+  <div
+    ref="block"
+    class="canvas-block"
+    :class="{ expanded }"
+    :role="expanded ? 'dialog' : undefined"
+    :aria-modal="expanded ? 'true' : undefined"
+    :aria-label="expanded ? 'Vergroot canvas' : undefined"
+  >
+    <div class="stage">
+      <div
+        ref="container"
+        class="semantic-canvas"
+        role="img"
+        :aria-label="`Semantisch canvas: ${props.route.nodes.map(n => n.label).join(' → ')}`"
+      />
+
+      <!-- Expanded view: the route as text beside the canvas. Hovering a row highlights it on the canvas. -->
+      <aside
+        v-if="expanded"
+        class="route-panel"
+        aria-label="Route als tekst"
+      >
+        <h2>{{ props.route.nodes[0]?.label }} → {{ props.route.nodes.at(-1)?.label }}</h2>
+        <p class="panel-meta">
+          {{ props.route.hops }} stappen · via {{ props.route.source === 'dmg' ? 'Design Museum Gent' : 'Wikidata' }}
+        </p>
+        <ol>
+          <template
+            v-for="(node, i) in props.route.nodes"
+            :key="node.id + i"
+          >
+            <li
+              class="panel-node"
+              :class="[node.kind === 'work' ? 'work' : 'hub', { active: canvasHighlight.nodes.includes(i) }]"
+              @mouseenter="panelHighlight = { kind: 'node', index: i }"
+              @mouseleave="panelHighlight = null"
+              @focusin="panelHighlight = { kind: 'node', index: i }"
+              @focusout="panelHighlight = null"
+            >
+              <img
+                v-if="node.image"
+                :src="node.image.src"
+                alt=""
+                class="thumb"
+                loading="lazy"
+              >
+              <span
+                v-else
+                class="marker"
+                :class="node.kind"
+                :style="{ '--marker': node.kind === 'work' ? (node.source === 'wikidata' ? COLORS.wikidata : COLORS.work) : HOP_COLOR[(props.route.steps[i - 1] ?? props.route.steps[i])!.hop] }"
+              />
+              <span class="text">
+                <a
+                  :href="node.page ?? node.id"
+                  target="_blank"
+                  rel="noopener"
+                >{{ node.label }}</a>
+                <span class="kind">
+                  {{ node.kind === 'work' ? 'werk' : HOP_LABEL[(props.route.steps[i - 1] ?? props.route.steps[i])!.hop] }}
+                  · {{ node.source === 'dmg' ? 'DMG' : 'Wikidata' }}
+                </span>
+              </span>
+            </li>
+            <li
+              v-if="props.route.steps[i]"
+              class="panel-step"
+              :class="{ active: canvasHighlight.steps.includes(i) }"
+              :style="{ '--hop': HOP_COLOR[props.route.steps[i]!.hop] }"
+              @mouseenter="panelHighlight = { kind: 'step', index: i }"
+              @mouseleave="panelHighlight = null"
+            >
+              <span class="bar" />
+              <span>
+                {{ HOP_LABEL[props.route.steps[i]!.hop] }}
+                · gewicht {{ (props.route.steps[i]!.weight ?? FALLBACK_WEIGHT).toFixed(2) }}
+                <span class="shared">{{ sharedByLabel(props.route.steps[i]!.hubWorks) }}</span>
+              </span>
+            </li>
+          </template>
+        </ol>
+        <section
+          v-if="photoCredits.length"
+          class="panel-credits"
+        >
+          <h3>Fotocredits</h3>
+          <ul>
+            <li
+              v-for="credit in photoCredits"
+              :key="credit.id"
+            >
+              {{ credit.work }}<template v-if="credit.credit">
+                · {{ credit.credit }}
+              </template><template v-if="credit.license">
+                · <a
+                  :href="credit.license"
+                  target="_blank"
+                  rel="noopener license"
+                >{{ licenseLabel(credit.license) }}</a>
+              </template>
+            </li>
+          </ul>
+        </section>
+      </aside>
+    </div>
+
     <div class="toolbar">
       <details
-        v-if="photoCredits.length"
+        v-if="photoCredits.length && !expanded"
         class="credits"
       >
         <summary>
@@ -752,6 +920,15 @@ onBeforeUnmount(() => {
         <Icon :name="overlay ? 'lucide:play' : 'lucide:tags'" />
         {{ overlay ? 'Hervat simulatie' : 'Semantic Overlay' }}
       </button>
+      <button
+        type="button"
+        class="expand-toggle"
+        :aria-pressed="expanded"
+        @click="expanded ? collapse() : expand()"
+      >
+        <Icon :name="expanded ? 'lucide:minimize-2' : 'lucide:maximize-2'" />
+        {{ expanded ? 'Sluiten' : 'Vergroot' }}
+      </button>
     </div>
   </div>
 </template>
@@ -773,7 +950,7 @@ onBeforeUnmount(() => {
 .credits ul { margin: 0.25rem 0 0; padding-left: 1.1rem; }
 .credits li { margin: 0.15rem 0; }
 .credits a { color: inherit; }
-.overlay-toggle {
+.overlay-toggle, .expand-toggle {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
@@ -785,4 +962,73 @@ onBeforeUnmount(() => {
   font-weight: 600;
 }
 .overlay-toggle[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+
+/* ---- expanded view: the whole window, canvas left, route as text right */
+.canvas-block.expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  padding: 1rem;
+  background: var(--bg);
+}
+.expanded .stage {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 22rem;
+  gap: 1rem;
+}
+.expanded .semantic-canvas { height: 100%; min-height: 0; }
+.route-panel {
+  overflow-y: auto;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.route-panel h2 { margin: 0; font-size: 1rem; line-height: 1.35; }
+.panel-meta { margin: 0.25rem 0 0.75rem; color: var(--muted); font-size: 0.85rem; }
+.route-panel ol { list-style: none; margin: 0; padding: 0; }
+.panel-node {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+.panel-node.work { border-color: var(--line); }
+.panel-node.active, .panel-node:hover, .panel-step.active, .panel-step:hover { border-color: var(--accent); background: var(--accent-soft); }
+.thumb { flex: none; width: 2.6rem; height: 2.6rem; border-radius: 50%; object-fit: cover; background: #fff; }
+.marker { flex: none; width: 0.8rem; height: 0.8rem; margin: 0 0.4rem; border: 2px solid var(--marker); background: var(--surface); }
+.marker.work { width: 2.6rem; height: 2.6rem; margin: 0; border-radius: 50%; background: var(--marker); }
+.marker.concept { transform: rotate(45deg); }
+.marker.agent { border-radius: 2px; }
+.marker.place { border-radius: 50% 50% 2px 50%; }
+.text { display: flex; flex-direction: column; min-width: 0; }
+.text a { color: inherit; font-weight: 600; text-decoration-color: var(--line); overflow-wrap: anywhere; }
+.kind, .shared { color: var(--muted); font-size: 0.8rem; }
+.shared { display: block; }
+.panel-step {
+  display: flex;
+  align-items: stretch;
+  gap: 0.6rem;
+  margin: 0.1rem 0;
+  padding: 0.25rem 0.5rem 0.25rem 1.5rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-size: 0.85rem;
+}
+.panel-step .bar { flex: none; width: 3px; border-radius: 2px; background: var(--hop); }
+.panel-credits { margin-top: 1rem; color: var(--muted); font-size: 0.75rem; }
+.panel-credits h3 { margin: 0 0 0.25rem; font-size: 0.8rem; }
+.panel-credits ul { margin: 0; padding-left: 1rem; }
+.panel-credits a { color: inherit; }
+
+/* Narrow windows: the panel goes below the canvas and the whole view scrolls. */
+@media (max-width: 52rem) {
+  .canvas-block.expanded { overflow-y: auto; }
+  .expanded .stage { flex: none; grid-template-columns: 1fr; grid-template-rows: 65vh auto; }
+  .route-panel { overflow: visible; }
+}
 </style>

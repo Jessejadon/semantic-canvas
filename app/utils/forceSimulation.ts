@@ -36,6 +36,8 @@ export interface SimParams {
   height: number
   /** Angle of the axis between the two works, in radians (0 = horizontal). Keep within ±0.3. */
   tilt?: number
+  /** Smallest distance (px) between a node's centre and the edge; at least MARGIN_FACTOR of the canvas size. */
+  margin?: number
 }
 
 const BASE_GRAVITY = 0.02
@@ -171,7 +173,8 @@ export class ForceSimulation {
 
     // Integrate, damp, cap the speed and keep everything on the canvas.
     const maxSpeed = size * MAX_SPEED_FACTOR
-    const margin = size * MARGIN_FACTOR
+    // Never more than a third of the canvas, so there is always room left in the middle.
+    const margin = Math.min(Math.max(size * MARGIN_FACTOR, this.params.margin ?? 0), size / 3)
     let totalSpeed = 0
     for (let i = 0; i < this.nodes.length; i++) {
       const node = this.nodes[i]!
