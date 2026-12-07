@@ -258,7 +258,7 @@ Works with a maker QID: 2,848. With a mapped AAT hub: 5,222. **With either: 5,43
 ## Design decisions
 
 1. **Endpoints of a route are always two DMG works.**
-2. **DMG mode:** bidirectional BFS in server code over the five semantic hop types. Each step is one small SPARQL query (`VALUES` frontier + 5-way `UNION` of property paths), with a maximum of 6 semantic hops. Object versions are collapsed to stable IDs; `projectcest.be` hubs are excluded. *(Sections 1, 3, 4, 9a.)*
+2. **DMG mode:** bidirectional BFS in server code over the five semantic hop types. Each step is one small SPARQL query (`VALUES` frontier + 5-way `UNION` of property paths), with a maximum of 6 semantic hops. Before expanding a level, a meet check asks only for links into the other side's nodes (implementation note 9). Object versions are collapsed to stable IDs; `projectcest.be` hubs are excluded. *(Sections 1, 3, 4, 9a.)*
 3. **Wikidata mode:** the same two DMG works. The route passes through Wikidata via the works' mapped hubs: makers through `owl:sameAs`, AAT concepts through P1014, TGN places through P1667 (not yet tested). Only the five mirrored relationship types are used. Search order, stopping at the first hit:
    1. maker bridge → 4 hops;
    2. maker meet-in-the-middle (only when both works have a maker QID) → 6 hops;
@@ -393,6 +393,39 @@ The official endpoint's response times varied by a factor of 3–10 between runs
   - **Colour = relationship type** (maker, material, technique, object type, place), with a legend on the canvas.
 - Computed on the server for both sources (`server/utils/sparql/weights.ts`), with one extra DMG query per route (~0.4 s), and stored in the JSON-LD per step (`weight`, `hubWorks`). In Wikidata routes almost every hub is a DMG hub (with `sameAs`) and is counted in DMG. A hub that only exists on Wikidata (the middle of a maker meet-in-the-middle route) gets a fixed 0.5: counting its works on Wikidata (e.g. "staal": tens of thousands) is too slow.
 - Routes found by the BFS tend to pass through common hubs, so weights in practice are mostly 0.3–0.5. The line thickness differs visibly, but not dramatically.
+
+**9. The DMG search was slow: meet check, one row per node, CSV** (7 December 2026).
+- The demo pair (*Halfronde, donkerpaarse schaal* → *Stoel '.03'*) took 5–15 s and 65–68 queries. Measured per BFS level (`docs/spikes/dmg-speed.mjs`):
+
+  | Level | Frontier | Queries | Rows | Time |
+  |---|---|---|---|---|
+  | 0 (both sides) | 1 work each | 2 | 15 | 0.8 s |
+  | 1 (both sides) | 5 and 8 hubs | 6 | 1,457 | 0.6 s |
+  | 2 | 533 works | 16 | 3,495 | 2.7 s |
+  | 3 | 362 hubs | 41 | 10,036 | 11.3 s |
+
+- Every query costs ~0.22 s whatever its page size: Virtuoso evaluates and sorts the whole result again for each `OFFSET`. The number of queries is what counts. stad.gent does not compress its responses (no `Content-Encoding`).
+- The last level fetched 10,036 rows only to find that one of them reaches a work the other side already had. Three changes:
+  1. **Meet check** before expanding a level: a query with *both* sets in `VALUES` (this frontier × the other side's nodes of the right kind), `ORDER BY ?from ?to ?hop LIMIT 1`, nearest depth of the other side first. On the last level: 2 queries (0.3 s + 0.9 s) instead of 41 (`docs/spikes/dmg-meet.mjs`). Without `LIMIT 1` it returned 803 hits (~180 KB), which stad.gent broke off. When the check finds nothing and the search can't go deeper, the expansion is skipped altogether. Small work frontiers (≤ 20 works, one page) are expanded straight away.
+  2. **One row per reached node** instead of one per edge: `GROUP BY ?to` with `MIN(CONCAT(STR(?from), " ", ?hop))`. That picks the same edge as the old `ORDER BY ?from ?to ?hop` version, so routes don't change. Level 2 went from 3,495 to 549 rows.
+  3. **CSV instead of JSON** (`text/csv`): 24 KB instead of 51 KB per 250 rows. Pages went to **400 rows (~40 KB)**, inside the range that never broke off (note 6). CSV has no closing bracket, so the client rejects a body that doesn't end with a line break or has a row with the wrong number of fields, and retries it like any broken-off response.
+
+  | Variant (whole demo search) | Queries | Time |
+  |---|---|---|
+  | JSON, 250 rows (old) | 65 | 15.3 s |
+  | CSV, 600 rows | 31 | 7.2 s |
+  | JSON, 250 rows, grouped | 32 | 7.0 s |
+
+- **Result through the API**, six pairs that were cached with the old code, searched again (all found the **same route**; queries include labels, pages and weights):
+
+  | Pair | Old | New |
+  |---|---|---|
+  | 530012988 → 530026811 | 64 queries, 13.0 s | 17 queries, 2.5 s |
+  | 530012988 → 530018454 | 51 queries, 9.9 s | 16 queries, 2.7 s |
+  | 530023014 → 530006029 | 73 queries, 5.8 s | 20 queries, 3.5 s |
+  | 530014057 → 530006029 (demo) | 68 queries, 5.3 s | 18 queries, 2.8 s |
+  | 530012988 → 530010972 | 29 queries, 4.4 s | 16 queries, 1.7 s |
+  | 530012988 → 530007947 | 19 queries, 1.8 s | 9 queries, 0.6 s |
 
 ## How this relates to the project goals (Linked Data & SPARQL)
 

@@ -43,16 +43,24 @@ const PLACEHOLDER_HUBS = new Set([
 const isExcludedHub = (iri: string) => iri.startsWith(EXCLUDED_HUB_PREFIX) || PLACEHOLDER_HUBS.has(iri)
 
 const MAX_HOPS = 6
-// Paging makes a search use more (but small, ~0.1 s) queries than before.
 const MAX_QUERIES = 100
 const FRONTIER_CHUNK = 200
 const NEIGHBOUR_LIMIT = 10000
 /**
  * Rows per response. stad.gent randomly breaks off responses after ~5 s, more often the larger they are:
- * ~200 KB almost always, ~113 KB (500 rows) in 4 of 10 tries, 45–67 KB (200–300 rows) in none of 25 tries
- * (implementation note 6). Neighbour queries are therefore paged with ORDER BY + OFFSET.
+ * ~200 KB almost always, ~113 KB in 4 of 10 tries, 45–67 KB in none of 25 tries (implementation note 6).
+ * Neighbour queries are therefore paged with ORDER BY + OFFSET, as CSV with one row per new node: ~100 bytes
+ * a row, so 400 rows stay around 40 KB (implementation note 9).
  */
-const PAGE_SIZE = 250
+const PAGE_SIZE = 400
+/**
+ * The meet check puts both sets in VALUES. Up to this many IRIs per set per query (a ~45 KB query worked),
+ * and at most MEET_MAX_QUERIES queries; bigger checks fall back to the full expansion.
+ */
+const MEET_CHUNK = 600
+const MEET_MAX_QUERIES = 6
+/** A frontier of this many works or fewer is expanded straight away: one page, which finds any meeting too. */
+const SMALL_WORK_FRONTIER = 20
 /** Waits before the retries of a failed query. */
 const RETRY_DELAYS_MS = [500, 1500]
 
@@ -68,11 +76,11 @@ export function nodeKindOf(iri: string): NodeKind {
 }
 
 /** One query on stad.gent, retried after a 503 (its cache server returns those now and then) or a broken-off response. */
-async function select(cfg: DmgConfig, log: QueryLog, query: string): Promise<SparqlRow[]> {
+async function select(cfg: DmgConfig, log: QueryLog, query: string, format: 'json' | 'csv' = 'json'): Promise<SparqlRow[]> {
   const full = `${DMG_PREFIXES}\n${query}`
   for (let attempt = 0; ; attempt++) {
     try {
-      return log.record(await sparqlSelect(cfg.endpoint, full, cfg)).rows
+      return log.record(await sparqlSelect(cfg.endpoint, full, { ...cfg, format })).rows
     }
     catch (err) {
       const delay = RETRY_DELAYS_MS[attempt]
@@ -262,9 +270,14 @@ interface Edge {
   hop: HopType
 }
 
+const chunks = <T>(items: T[], size: number): T[][] =>
+  Array.from({ length: Math.ceil(items.length / size) }, (_, k) => items.slice(k * size, (k + 1) * size))
+
 /**
- * One BFS step for a chunk of up to 200 frontier nodes: all their neighbours, fetched in pages of
- * PAGE_SIZE rows (one SPARQL query per page) up to NEIGHBOUR_LIMIT rows.
+ * One BFS step for a chunk of up to 200 frontier nodes: every node they reach, with one way to reach it.
+ * Grouped per reached node (MIN of "from hop" keeps the choice stable: the smallest frontier node, then the
+ * smallest hop, the same edge the earlier "all edges, ORDER BY ?from ?to ?hop" version kept), so a work that
+ * shares five hubs with the frontier costs one row instead of five. Paged as CSV, PAGE_SIZE rows per query.
  */
 async function expand(cfg: DmgConfig, log: QueryLog, frontier: string[], kind: 'work' | 'hub'): Promise<Edge[]> {
   const values = frontier.map(sparqlIri).join(' ')
@@ -274,20 +287,66 @@ async function expand(cfg: DmgConfig, log: QueryLog, frontier: string[], kind: '
     if (log.queries >= MAX_QUERIES) throw new NoRouteError(`Gave up after ${MAX_QUERIES} queries`)
     // ORDER BY keeps OFFSET paging stable between queries.
     const page = await select(cfg, log, `
-SELECT DISTINCT ?from ?to ?hop WHERE {
+SELECT ?to (MIN(CONCAT(STR(?from), " ", ?hop)) AS ?via) WHERE {
   GRAPH <${cfg.graph}> {
     VALUES ?from { ${values} }
     ${union}
   }
 }
-ORDER BY ?from ?to ?hop
-LIMIT ${PAGE_SIZE} OFFSET ${offset}`)
+GROUP BY ?to
+ORDER BY ?to
+LIMIT ${PAGE_SIZE} OFFSET ${offset}`, 'csv')
     rows.push(...page)
     if (page.length < PAGE_SIZE) break
   }
   return rows
-    .map(row => ({ from: row.from!, to: row.to!, hop: row.hop as HopType }))
+    .map((row) => {
+      const [from, hop] = row.via!.split(' ')
+      return { from: from!, to: row.to!, hop: hop as HopType }
+    })
     .filter(edge => !isExcludedHub(kind === 'work' ? edge.to : edge.from))
+}
+
+/**
+ * The meet check (implementation note 9): is any neighbour of this frontier already reached by the other side?
+ * Asking only for edges into the other side's nodes is a few small queries, where the full expansion of a large
+ * frontier is dozens of pages (on the demo pair: 1 query instead of 41). The other side's nodes are tried
+ * nearest first, so the first hit is the shortest route; LIMIT 1 keeps the answer tiny.
+ * Returns the meeting edge, null when there is none, or undefined when the sets are too big to check this way.
+ */
+async function findMeeting(cfg: DmgConfig, log: QueryLog, frontier: string[], kind: 'work' | 'hub', other: Side): Promise<Edge | null | undefined> {
+  const targetIsWork = kind === 'hub'
+  const byDepth = new Map<number, string[]>()
+  for (const [node, visit] of other.visited) {
+    if (isDmgWork(node) !== targetIsWork) continue
+    byDepth.set(visit.depth, [...(byDepth.get(visit.depth) ?? []), node])
+  }
+  const groups = [...byDepth.entries()].sort(([a], [b]) => a - b).map(([, nodes]) => nodes)
+  const frontierChunks = chunks(frontier, MEET_CHUNK)
+  const queries = groups.reduce((sum, group) => sum + frontierChunks.length * Math.ceil(group.length / MEET_CHUNK), 0)
+  if (queries > MEET_MAX_QUERIES) return undefined
+
+  const union = kind === 'work' ? hopUnion('?from', '?to') : hopUnion('?to', '?from')
+  for (const group of groups) {
+    for (const fromChunk of frontierChunks) {
+      for (const toChunk of chunks(group, MEET_CHUNK)) {
+        const [row] = await select(cfg, log, `
+SELECT ?from ?to ?hop WHERE {
+  GRAPH <${cfg.graph}> {
+    VALUES ?from { ${fromChunk.map(sparqlIri).join(' ')} }
+    VALUES ?to { ${toChunk.map(sparqlIri).join(' ')} }
+    ${union}
+  }
+}
+ORDER BY ?from ?to ?hop
+LIMIT 1`, 'csv')
+        if (row && !isExcludedHub(kind === 'work' ? row.to! : row.from!)) {
+          return { from: row.from!, to: row.to!, hop: row.hop as HopType }
+        }
+      }
+    }
+  }
+  return null
 }
 
 /** Walk from a meeting node back to the side's start: [meet, …, start] with the hops between them. */
@@ -318,6 +377,19 @@ export async function findDmgRoute(cfg: DmgConfig, from: string, to: string): Pr
     const index = sides[0].frontier.length <= sides[1].frontier.length ? 0 : 1
     const side = sides[index]
     const other = sides[1 - index]!
+
+    // First ask whether this level meets the other side at all (cheap), unless the frontier is that small anyway.
+    if (side.frontierKind === 'hub' || side.frontier.length > SMALL_WORK_FRONTIER) {
+      const meeting = await findMeeting(cfg, log, side.frontier, side.frontierKind, other)
+      if (meeting) {
+        side.visited.set(meeting.to, { prev: meeting.from, hop: meeting.hop, depth: side.depth + 1 })
+        meet = meeting.to
+        break
+      }
+      // No meeting: the full expansion is only needed when the search may go one level deeper.
+      if (meeting === null && side.depth + 1 + other.depth >= MAX_HOPS) break
+    }
+
     const next: string[] = []
     let best: { node: string, length: number } | null = null
 
