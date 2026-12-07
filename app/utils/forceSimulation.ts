@@ -7,8 +7,9 @@
 // - the degrees of separation (hops) set two variables, so distance on the canvas mirrors semantic distance:
 //   - gravity towards the centre = BASE_GRAVITY × 2 / hops: a 2-hop route (two works sharing a hub) is
 //     pulled tightly together, a 6-hop route gets a third of that pull and drifts apart
-//   - the separation of the two works: start and end are pulled towards anchors left and right of the
-//     centre, separationForHops(hops) × width apart (2 hops: 42% of the width, 6 hops: 86%)
+//   - the separation of the two works: start and end are pulled towards anchors on either side of the
+//     centre, separationForHops(hops) × width apart (2 hops: 42% of the width, 6 hops: 86%), on an axis
+//     tilted by `tilt` (seeded per route by the canvas, so not every route lies flat; the distance stays)
 // Integration: semi-implicit Euler with damping; the simulation sleeps once it is (almost) still.
 
 export interface SimNode {
@@ -33,6 +34,8 @@ export interface SimParams {
   hops: number
   width: number
   height: number
+  /** Angle of the axis between the two works, in radians (0 = horizontal). Keep within ±0.3. */
+  tilt?: number
 }
 
 const BASE_GRAVITY = 0.02
@@ -79,6 +82,13 @@ export class ForceSimulation {
 
   wake() {
     this.asleep = false
+  }
+
+  /** Where the start or end work is pulled to: separationForHops apart, on the tilted axis through the centre. */
+  anchor(end: 'start' | 'end'): { x: number, y: number } {
+    const { width, height, hops, tilt = 0 } = this.params
+    const half = ((separationForHops(hops) * width) / 2) * (end === 'start' ? -1 : 1)
+    return { x: width / 2 + half * Math.cos(tilt), y: height / 2 + half * Math.sin(tilt) }
   }
 
   /** Keep the picture when the canvas changes size: scale every position along. */
@@ -152,12 +162,10 @@ export class ForceSimulation {
     // The two works pulled apart, further for more degrees of separation (goal 3).
     const last = this.nodes.length - 1
     if (last > 0) {
-      const half = (separationForHops(this.params.hops) * width) / 2
-      const anchors: [number, number][] = [[0, width / 2 - half], [last, width / 2 + half]]
-      for (const [i, anchorX] of anchors) {
+      for (const [i, anchor] of [[0, this.anchor('start')], [last, this.anchor('end')]] as const) {
         const node = this.nodes[i]!
-        fx[i]! += ANCHOR_STIFFNESS * (anchorX - node.x)
-        fy[i]! += ANCHOR_STIFFNESS * (height / 2 - node.y)
+        fx[i]! += ANCHOR_STIFFNESS * (anchor.x - node.x)
+        fy[i]! += ANCHOR_STIFFNESS * (anchor.y - node.y)
       }
     }
 

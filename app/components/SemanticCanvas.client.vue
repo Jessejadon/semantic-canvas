@@ -71,26 +71,42 @@ const photoCredits = computed(() => props.route.nodes
     credit: node.image!.license ? node.image!.credit?.replace(/;?\s*Licentie:[^;]*$/i, '') : node.image!.credit,
   })))
 
+/** Largest tilt of the axis between the two works: ~17°, so the works stay well inside the canvas. */
+const MAX_TILT = 0.3
+
 /**
- * Starting positions for a new simulation: nodes that were already on the canvas (e.g. the two works
- * after toggling DMG / Wikidata) keep their place; new ones start on a zigzag from left to right.
+ * Starting positions for a new simulation, seeded by the route (the same route always settles into the same
+ * shape; another route into another one): the axis between the two works gets a tilt, and the nodes between
+ * them start scattered on both sides of it. Nodes that were already on the canvas (e.g. the two works after
+ * toggling DMG / Wikidata) keep their place.
  */
 function buildSimulation(route: Route, width: number, height: number, previous: ForceSimulation | null): ForceSimulation {
+  // Its own stream from the route seed, so the layout doesn't shift when the bundle styling changes.
+  const random = seededRandom(routeSeed(route) ^ 0x5EED)
+  const tilt = (random() * 2 - 1) * MAX_TILT
+  const links = route.steps.map((step, i) => ({ source: i, target: i + 1, weight: step.weight ?? FALLBACK_WEIGHT }))
+  const simulation = new ForceSimulation([], links, { hops: route.hops, width, height, tilt })
+  const start = simulation.anchor('start')
+  const end = simulation.anchor('end')
+  // Unit normal of the axis: the direction "beside" it.
+  const length = Math.hypot(end.x - start.x, end.y - start.y) || 1
+  const normal = { x: -(end.y - start.y) / length, y: (end.x - start.x) / length }
+
   const last = Math.max(route.nodes.length - 1, 1)
   const kept = new Map(previous?.nodes.map(node => [node.id, node]))
-  const nodes = route.nodes.map((node, i) => {
+  simulation.nodes = route.nodes.map((node, i) => {
     const old = kept.get(node.id)
+    const along = i / last + (i === 0 || i === last ? 0 : (random() - 0.5) * 0.15)
+    const beside = i === 0 || i === last ? 0 : (random() * 2 - 1) * 0.32 * height
     return {
       id: node.id,
-      x: old?.x ?? (0.08 + 0.84 * (i / last)) * width,
-      y: old?.y ?? (i === 0 || i === last ? 0.5 : i % 2 === 1 ? 0.3 : 0.7) * height,
+      x: old?.x ?? start.x + (end.x - start.x) * along + normal.x * beside,
+      y: old?.y ?? start.y + (end.y - start.y) * along + normal.y * beside,
       vx: 0,
       vy: 0,
       pinned: false,
     }
   })
-  const links = route.steps.map((step, i) => ({ source: i, target: i + 1, weight: step.weight ?? FALLBACK_WEIGHT }))
-  const simulation = new ForceSimulation(nodes, links, { hops: route.hops, width, height })
   // Without animation (prefers-reduced-motion), show the settled picture straight away.
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     for (let i = 0; i < 2000 && simulation.tick(); i++);
