@@ -363,6 +363,37 @@ The official endpoint's response times varied by a factor of 3–10 between runs
   - A route that still lacks labels gets `stats.labelsMissing`. The UI says so, and the cache does not store it (Nitro `validate`), so the next request tries again. Cache key `v4-`.
   - QLever moved to `https://qlever.dev/api/wikidata`. The old address answers with a 308 redirect, which `fetch` follows, but it costs an extra round trip.
 
+**8. Predicate weight: per concrete link, not per relationship type** (Generative Art goal 2, 7 December 2026).
+- The data has no weights, so we define one. Two candidates were measured on DMG:
+  - **Per relationship type** (how common that kind of link is):
+
+    | Type | Work–hub links | Different hubs |
+    |---|---|---|
+    | technique | 2,851 | 82 |
+    | material | 3,976 | 198 |
+    | place | 5,774 | 218 |
+    | maker | 7,596 | 462 |
+    | objectType | 8,070 | 527 |
+
+    The rarest type is only ~2.8× rarer than the most common one: five line thicknesses that are hard to tell apart, and "zilver" would weigh the same as "metaal".
+  - **Per concrete link** (how many works share that exact hub):
+
+    | Works per hub | Hubs |
+    |---|---|
+    | 1 | 515 |
+    | 2–5 | 465 |
+    | 6–25 | 308 |
+    | 26–100 | 138 |
+    | 101–500 | 54 |
+    | over 500 | 4 |
+
+    For example metaal 464, vaas 361, hout 339, zilver 65 works.
+- **Decision:** goal 2 allows "lijndikte of kleur", so both are used:
+  - **Thickness = predicate weight of the concrete link**: `weight = log(N / n) / log(N)`, with N = all titled DMG works (5,923) and n = the works that share the step's hub. 1 = a hub of one single work; metaal ≈ 0.29, vaas ≈ 0.33, aluminium (100 works) ≈ 0.47.
+  - **Colour = relationship type** (maker, material, technique, object type, place), with a legend on the canvas.
+- Computed on the server for both sources (`server/utils/sparql/weights.ts`), with one extra DMG query per route (~0.4 s), and stored in the JSON-LD per step (`weight`, `hubWorks`). In Wikidata routes almost every hub is a DMG hub (with `sameAs`) and is counted in DMG. A hub that only exists on Wikidata (the middle of a maker meet-in-the-middle route) gets a fixed 0.5: counting its works on Wikidata (e.g. "staal": tens of thousands) is too slow.
+- Routes found by the BFS tend to pass through common hubs, so weights in practice are mostly 0.3–0.5. The line thickness differs visibly, but not dramatically.
+
 ## How this relates to the project goals (Linked Data & SPARQL)
 
 - **Goal 1** (*SPARQL property path query on DMG that computes the shortest path up to 6 hops and returns the intermediate nodes*): every expansion step is a SPARQL property-path query, and the route with all intermediate nodes is returned. The shortest-path search itself runs in server code across several queries, because section 3 shows that a single query cannot express routes longer than about 2 hops on this endpoint. This deviation is deliberate and documented here.

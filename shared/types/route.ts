@@ -28,6 +28,13 @@ export interface RouteStep {
   /** The SPARQL property path or Wikidata property that realises this hop. */
   property: string
   source: DataSource
+  /**
+   * Predicate weight, 0–1: how rare this concrete link is (inverse frequency of the hub in DMG).
+   * Drives the line thickness on the canvas. Set by the route cache (server/utils/sparql/weights.ts).
+   */
+  weight?: number
+  /** Number of DMG works that share this step's hub. Absent for hubs that only exist on Wikidata. */
+  hubWorks?: number
 }
 
 /**

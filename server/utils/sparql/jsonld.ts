@@ -30,6 +30,8 @@ export function routeToJsonLd(route: Route, siteUrl: string) {
       'endpoint': { '@type': '@id', '@container': '@set' },
       'hops': { '@type': 'xsd:integer' },
       'position': { '@type': 'xsd:integer' },
+      'weight': { '@type': 'xsd:decimal' },
+      'hubWorks': { '@type': 'xsd:integer' },
       'queries': { '@type': 'xsd:integer' },
       'durationMs': { '@type': 'xsd:integer' },
       'computedAt': { '@type': 'xsd:dateTime' },
@@ -62,6 +64,8 @@ export function routeToJsonLd(route: Route, siteUrl: string) {
       'hop': step.hop,
       'property': step.property,
       'source': step.source,
+      ...(step.weight !== undefined ? { weight: step.weight } : {}),
+      ...(step.hubWorks !== undefined ? { hubWorks: step.hubWorks } : {}),
     })),
   }
 }

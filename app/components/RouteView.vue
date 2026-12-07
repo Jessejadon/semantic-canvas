@@ -1,15 +1,7 @@
 <script setup lang="ts">
-import type { HopType, Route, WikidataStrategy } from '#shared/types/route'
+import type { Route, WikidataStrategy } from '#shared/types/route'
 
 const props = defineProps<{ route: Route }>()
-
-const HOP_LABEL: Record<HopType, string> = {
-  maker: 'maker',
-  material: 'materiaal',
-  technique: 'techniek',
-  objectType: 'objecttype',
-  place: 'plaats',
-}
 
 const STRATEGY_LABEL: Record<WikidataStrategy, string> = {
   makerBridge: 'via een werk van een maker',
@@ -66,8 +58,16 @@ const usedFallback = computed(() => props.route.stats.endpoints.some(e => !e.inc
           class="step"
           aria-hidden="true"
         >
-          <Icon name="lucide:arrow-down" />
+          <Icon
+            name="lucide:arrow-down"
+            :style="{ color: HOP_COLOR[props.route.steps[i]!.hop] }"
+          />
           {{ HOP_LABEL[props.route.steps[i]!.hop] }}
+          <span
+            v-if="props.route.steps[i]!.weight !== undefined"
+            class="weight"
+            :title="sharedByLabel(props.route.steps[i]!.hubWorks)"
+          >gewicht {{ props.route.steps[i]!.weight!.toFixed(2) }}</span>
           <code>{{ props.route.steps[i]!.property }}</code>
         </li>
       </template>
@@ -103,5 +103,6 @@ ol { list-style: none; margin: 0; padding: 0; }
 .node a { color: inherit; font-weight: 600; text-decoration-color: var(--line); overflow-wrap: anywhere; }
 .source { color: var(--muted); font-size: 0.8rem; }
 .step { display: flex; align-items: center; gap: 0.3rem; padding: 0.3rem 0 0.3rem 1.5rem; color: var(--muted); font-size: 0.85rem; }
+.weight { font-variant-numeric: tabular-nums; }
 .step code { margin-left: 0.5rem; font-size: 0.75rem; overflow-wrap: anywhere; }
 </style>

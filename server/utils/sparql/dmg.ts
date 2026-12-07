@@ -129,6 +129,21 @@ export async function countWorks(cfg: DmgConfig): Promise<number> {
   return Number(rows[0]?.n ?? 0)
 }
 
+/** How many DMG works link to each hub, over all five hop types (input for the predicate weight). */
+export async function hubWorkCounts(cfg: DmgConfig, log: QueryLog, hubs: string[]): Promise<Map<string, number>> {
+  const unique = [...new Set(hubs)]
+  if (!unique.length) return new Map()
+  const rows = await select(cfg, log, `
+SELECT ?hub (COUNT(DISTINCT ?work) AS ?n) WHERE {
+  GRAPH <${cfg.graph}> {
+    VALUES ?hub { ${unique.map(sparqlIri).join(' ')} }
+    ${hopUnion('?work', '?hub')}
+  }
+}
+GROUP BY ?hub`)
+  return new Map(rows.map(row => [row.hub!, Number(row.n)]))
+}
+
 /**
  * The work at a position in the IRI-sorted list of titled works. A random position gives a random work.
  * (Not ORDER BY RAND(): stad.gent's cache server could answer an identical query with the same "random" work.)

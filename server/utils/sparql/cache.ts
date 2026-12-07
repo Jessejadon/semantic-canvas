@@ -4,11 +4,12 @@ import { createHash } from 'node:crypto'
 import type { DataSource, Route, WikidataStrategy } from '#shared/types/route'
 import { findDmgRoute, type DmgConfig } from './dmg'
 import { NoRouteError, NoWikidataLinkError, NoWikidataRouteError } from './errors'
+import { addPredicateWeights } from './weights'
 import { findWikidataRoute, type WikidataConfig } from './wikidata'
 
 const ONE_DAY_SECONDS = 60 * 60 * 24
 /** Bump when the route-finding rules change, so routes cached under the old rules are not served. */
-const CACHE_VERSION = 6
+const CACHE_VERSION = 7
 
 interface SparqlConfigs {
   dmg: DmgConfig
@@ -50,9 +51,11 @@ const cachedRoute = defineCachedFunction(
   async (configs: SparqlConfigs, source: DataSource, from: string, to: string, probe: CacheProbe): Promise<Outcome> => {
     probe.hit = false
     try {
-      const route = source === 'dmg'
+      const found = source === 'dmg'
         ? await findDmgRoute(configs.dmg, from, to)
         : await findWikidataRoute(configs.dmg, configs.wikidata, from, to)
+      // Same weighting for both sources, so the canvas compares like with like (goal 3).
+      const route = await addPredicateWeights(configs.dmg, found)
       return { route: { ...route, stats: { ...route.stats, computedAt: new Date().toISOString() } } }
     }
     catch (err) {

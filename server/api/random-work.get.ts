@@ -1,13 +1,8 @@
 // GET /api/random-work?exclude=<work IRI> → one random DMG work, never the excluded one.
 import type { WorkSearchResult } from '#shared/types/route'
 import { sparqlConfig } from '../utils/sparql/config'
-import { countWorks, workAtOffset, type DmgConfig } from '../utils/sparql/dmg'
-
-/** The collection hardly changes: count it once a day instead of on every pick. */
-const cachedWorkCount = defineCachedFunction(
-  (cfg: DmgConfig) => countWorks(cfg),
-  { name: 'dmg-work-count', maxAge: 60 * 60 * 24, swr: false, getKey: () => 'v1' },
-)
+import { workAtOffset } from '../utils/sparql/dmg'
+import { cachedWorkCount } from '../utils/sparql/weights'
 
 export default defineEventHandler(async (event): Promise<WorkSearchResult> => {
   const exclude = String(getQuery(event).exclude ?? '')

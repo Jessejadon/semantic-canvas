@@ -1,10 +1,11 @@
 <script setup lang="ts">
-// The generative canvas (Interactive Generative Art, goal 1): the current route drawn with p5.js.
+// The generative canvas: the current route drawn with p5.js.
+// - goal 1: responsive canvas (follows its container)
+// - goal 2: predicate weight → line thickness, relationship type → colour
 // Client-only (*.client.vue): p5 needs the browser. Instance mode, removed again on unmount.
-// This first version uses a fixed wave layout; the force simulation, predicate weights, dragging and
-// the Semantic Overlay (goals 2–5) build on it.
+// The layout is still a fixed zigzag; the force simulation, dragging and the Semantic Overlay (goals 3–5) come next.
 import type p5 from 'p5'
-import type { NodeKind, Route, RouteNode } from '#shared/types/route'
+import type { HopType, NodeKind, Route, RouteNode, RouteStep } from '#shared/types/route'
 
 const props = defineProps<{ route: Route }>()
 
@@ -16,13 +17,13 @@ let disposed = false
 /** Canvas height follows the width (and never takes more than ~70% of the window). */
 const ASPECT = 0.55
 const MIN_HEIGHT = 260
+/** Weight of a step without one (older cached routes). Matches the server's DEFAULT_WEIGHT. */
+const FALLBACK_WEIGHT = 0.5
 
 const COLORS = {
   background: '#fafaf7',
   work: '#2f5d50',
-  hub: '#b5651d',
   wikidata: '#3366cc',
-  edge: '#9a9a93',
   label: '#1d1d1b',
   muted: '#6b6b66',
 }
@@ -53,13 +54,31 @@ function canvasSize(): { width: number, height: number } {
   return { width, height: Math.round(height) }
 }
 
+/** Goal 2: line thickness grows with the predicate weight (rarer link = thicker line), relative to the canvas size. */
+const edgeWidth = (step: RouteStep, unit: number) => unit * (0.1 + 0.6 * (step.weight ?? FALLBACK_WEIGHT))
+
+/** Distance from point (px, py) to the segment a–b, for hovering a connection. */
+function distanceToSegment(px: number, py: number, a: { x: number, y: number }, b: { x: number, y: number }): number {
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const lengthSquared = dx * dx + dy * dy
+  const t = lengthSquared ? Math.max(0, Math.min(1, ((px - a.x) * dx + (py - a.y) * dy) / lengthSquared)) : 0
+  return Math.hypot(px - (a.x + t * dx), py - (a.y + t * dy))
+}
+
 function createSketch(p: p5) {
   const radiusOf = (node: RouteNode, unit: number) => (node.kind === 'work' ? 1.4 : 1) * unit
 
-  function drawNode(node: RouteNode, x: number, y: number, r: number, hovered: boolean) {
-    const color = node.source === 'wikidata' ? COLORS.wikidata : node.kind === 'work' ? COLORS.work : COLORS.hub
+  /** A hub takes the colour of the relationship that reaches it; works keep their own colour. */
+  function nodeColor(node: RouteNode, hop: HopType | undefined): string {
+    if (node.kind === 'work') return node.source === 'wikidata' ? COLORS.wikidata : COLORS.work
+    return hop ? HOP_COLOR[hop] : COLORS.muted
+  }
+
+  function drawNode(node: RouteNode, hop: HopType | undefined, x: number, y: number, r: number, hovered: boolean) {
+    const color = nodeColor(node, hop)
     p.stroke(color)
-    p.strokeWeight(hovered ? 3 : 2)
+    p.strokeWeight(hovered ? 4 : 2.5)
     p.fill(node.kind === 'work' ? color : COLORS.background)
     // Wikidata nodes get a dashed outline, like in the route list. (2D renderer, so the context is 2D.)
     const context = p.drawingContext as CanvasRenderingContext2D
@@ -69,6 +88,24 @@ function createSketch(p: p5) {
     else if (node.kind === 'place') p.triangle(x, y - r, x + r, y + r * 0.8, x - r, y + r * 0.8)
     else p.quad(x, y - r, x + r, y, x, y + r, x - r, y)
     context.setLineDash([])
+  }
+
+  /** Legend (top left): the relationship types in this route, and what thickness means. */
+  function drawLegend(steps: RouteStep[]) {
+    const hops = [...new Set(steps.map(step => step.hop))]
+    p.textSize(12)
+    p.textAlign(p.LEFT, p.CENTER)
+    hops.forEach((hop, i) => {
+      const y = 16 + i * 18
+      p.stroke(HOP_COLOR[hop])
+      p.strokeWeight(4)
+      p.line(12, y, 32, y)
+      p.noStroke()
+      p.fill(COLORS.label)
+      p.text(HOP_LABEL[hop], 40, y)
+    })
+    p.fill(COLORS.muted)
+    p.text('dikker = zeldzamer verband', 12, 16 + hops.length * 18)
   }
 
   p.setup = () => {
@@ -81,41 +118,61 @@ function createSketch(p: p5) {
     const { nodes, steps } = props.route
     const unit = Math.max(8, Math.min(p.width, p.height) * 0.035)
     const at = (i: number) => ({ x: positions[i]!.x * p.width, y: positions[i]!.y * p.height })
+    // A hub's relationship type is the one of the step that reaches it.
+    const hopOfNode = (i: number) => steps[i - 1]?.hop ?? steps[i]?.hop
 
     p.background(COLORS.background)
 
-    // Connections. (Goal 2 will map the predicate weight onto thickness / colour.)
-    p.stroke(COLORS.edge)
-    p.strokeWeight(2)
-    steps.forEach((_, i) => {
+    // Hover: a node wins over a connection, so nodes stay easy to point at.
+    let hoveredNode = -1
+    nodes.forEach((node, i) => {
+      const { x, y } = at(i)
+      if (p.dist(p.mouseX, p.mouseY, x, y) <= radiusOf(node, unit) + 4) hoveredNode = i
+    })
+    let hoveredStep = -1
+    if (hoveredNode < 0) {
+      steps.forEach((step, i) => {
+        if (distanceToSegment(p.mouseX, p.mouseY, at(i), at(i + 1)) <= edgeWidth(step, unit) / 2 + 4) hoveredStep = i
+      })
+    }
+
+    // Connections (goal 2): colour = relationship type, thickness = predicate weight.
+    steps.forEach((step, i) => {
       const a = at(i)
       const b = at(i + 1)
+      p.stroke(HOP_COLOR[step.hop])
+      p.strokeWeight(edgeWidth(step, unit) + (i === hoveredStep ? 3 : 0))
       p.line(a.x, a.y, b.x, b.y)
     })
 
-    // Hover: the node under the mouse is highlighted and named at the bottom.
-    let hovered = -1
     nodes.forEach((node, i) => {
       const { x, y } = at(i)
-      if (p.dist(p.mouseX, p.mouseY, x, y) <= radiusOf(node, unit) + 4) hovered = i
+      drawNode(node, node.kind === 'work' ? undefined : hopOfNode(i), x, y, radiusOf(node, unit), i === hoveredNode)
     })
-    nodes.forEach((node, i) => {
-      const { x, y } = at(i)
-      drawNode(node, x, y, radiusOf(node, unit), i === hovered)
-    })
+
+    drawLegend(steps)
 
     p.noStroke()
     p.textSize(13)
     p.textAlign(p.LEFT, p.BOTTOM)
-    if (hovered >= 0) {
-      const node = nodes[hovered]!
+    if (hoveredNode >= 0) {
+      const node = nodes[hoveredNode]!
       p.fill(COLORS.label)
       p.text(`${node.label}  ·  ${KIND_LABEL[node.kind]} (${node.source === 'dmg' ? 'DMG' : 'Wikidata'})`, 12, p.height - 10)
       p.cursor(p.HAND)
     }
+    else if (hoveredStep >= 0) {
+      const step = steps[hoveredStep]!
+      p.fill(COLORS.label)
+      p.text(
+        `${HOP_LABEL[step.hop]}  ·  gewicht ${(step.weight ?? FALLBACK_WEIGHT).toFixed(2)}  ·  ${sharedByLabel(step.hubWorks)}`,
+        12, p.height - 10,
+      )
+      p.cursor(p.HAND)
+    }
     else {
       p.fill(COLORS.muted)
-      p.text(`${props.route.hops} stappen · wijs een knoop aan voor zijn naam`, 12, p.height - 10)
+      p.text(`${props.route.hops} stappen · wijs een knoop of verbinding aan`, 12, p.height - 10)
       p.cursor(p.ARROW)
     }
   }
