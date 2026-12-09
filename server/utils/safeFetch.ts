@@ -1,4 +1,4 @@
-// Strangers choose these URLs, so private and local addresses stay out of reach.
+// Fetches URLs that strangers choose (Webmention sources, Fediverse actors): private and local addresses stay out of reach.
 import { lookup } from 'node:dns/promises'
 import { BlockList, isIP } from 'node:net'
 
@@ -16,12 +16,17 @@ for (const [net, prefix] of [['::', 127], ['fc00::', 7], ['fe80::', 10]] as cons
 
 export interface FetchOptions {
   userAgent: string
-  /** Our own host: always allowed, also when it runs locally. */
-  trustedHost: string
+  /** Hosts allowed even on a local address: our own, plus any in NUXT_FETCH_PRIVATE_HOSTS (e.g. a local Mastodon). */
+  trustedHosts: string[]
 }
 
-export function fetchOptions(config: { sparql: { userAgent: string }, public: { siteUrl: string } }): FetchOptions {
-  return { userAgent: config.sparql.userAgent, trustedHost: new URL(config.public.siteUrl).host }
+export function fetchOptions(config: {
+  sparql: { userAgent: string }
+  fetch: { privateHosts: string }
+  public: { siteUrl: string }
+}): FetchOptions {
+  const extra = config.fetch.privateHosts.split(',').map(host => host.trim()).filter(Boolean)
+  return { userAgent: config.sparql.userAgent, trustedHosts: [new URL(config.public.siteUrl).host, ...extra] }
 }
 
 interface Request {
@@ -42,7 +47,7 @@ export async function safeFetch(url: string, options: FetchOptions, request: Req
   let current = new URL(url)
   for (let hop = 0; ; hop++) {
     if (current.protocol !== 'http:' && current.protocol !== 'https:') throw new Error(`Not an http(s) URL: ${current.href}`)
-    if (current.host !== options.trustedHost && !(await isPublicHost(current.hostname))) {
+    if (!options.trustedHosts.includes(current.host) && !(await isPublicHost(current.hostname))) {
       throw new Error(`Not a public host: ${current.host}`)
     }
     const response = await fetch(current, {
@@ -61,7 +66,7 @@ export async function safeFetch(url: string, options: FetchOptions, request: Req
   }
 }
 
-/** At most 1 MB: a mention only needs the page's links and head. */
+/** At most 1 MB: enough for a page's links and head, or an actor document. */
 export async function readText(response: Response): Promise<string> {
   const reader = response.body?.getReader()
   if (!reader) return ''

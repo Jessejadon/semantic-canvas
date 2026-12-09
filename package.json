@@ -9,6 +9,7 @@
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
     "data:wikidata-map": "node scripts/build-wikidata-mapping.mjs",
+    "ap:keygen": "node scripts/generate-activitypub-key.mjs",
     "typecheck": "nuxt typecheck",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix"

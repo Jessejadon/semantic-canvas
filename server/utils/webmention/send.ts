@@ -1,5 +1,5 @@
 import type { Artwork } from '#shared/types/artwork'
-import { type FetchOptions, readText, safeFetch } from './fetch'
+import { type FetchOptions, readText, safeFetch } from '../safeFetch'
 import { resolveUrl, webmentionLinkIn } from './html'
 import { finishSent, recordSent, type SendResult } from './store'
 

@@ -44,6 +44,20 @@ const MIGRATIONS: string[] = [
     sent_at TEXT NOT NULL
   );
   CREATE INDEX sent_webmentions_artwork ON sent_webmentions (artwork_id);`,
+  `CREATE TABLE followers (
+    actor TEXT PRIMARY KEY,
+    inbox TEXT NOT NULL,
+    followed_at TEXT NOT NULL
+  );
+  CREATE TABLE shares (
+    artwork_id TEXT PRIMARY KEY REFERENCES artworks (id),
+    shared_at TEXT NOT NULL,
+    note_json TEXT NOT NULL,
+    target_account TEXT,
+    target_status INTEGER,
+    permalink TEXT
+  );
+  CREATE INDEX shares_shared_at ON shares (shared_at DESC);`,
 ]
 
 let db: DatabaseSync | undefined

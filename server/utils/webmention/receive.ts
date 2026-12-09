@@ -1,4 +1,4 @@
-import { type FetchOptions, readText, safeFetch } from './fetch'
+import { type FetchOptions, readText, safeFetch } from '../safeFetch'
 import { linksTo, pageMeta } from './html'
 import { finishMention, pendingMention } from './store'
 

@@ -1,10 +1,17 @@
 <script setup lang="ts">
 // Server-rendered, so link previews, feed readers and Webmention discovery see everything without JavaScript.
+import type { ArtworkShare } from '#shared/types/activitypub'
 import type { Artwork } from '#shared/types/artwork'
 import type { Mention, SentMention } from '#shared/types/webmention'
 
 const id = useRoute().params.id as string
-const { data } = await useFetch<{ artwork: Artwork, jsonld: unknown, mentions: Mention[], sent: SentMention[] }>(
+const { data } = await useFetch<{
+  artwork: Artwork
+  jsonld: unknown
+  mentions: Mention[]
+  sent: SentMention[]
+  share: ArtworkShare | null
+}>(
   `/api/artworks/${encodeURIComponent(id)}`,
 )
 if (!data.value) throw createError({ statusCode: 404, statusMessage: 'Kunstwerk niet gevonden', fatal: true })
@@ -52,6 +59,11 @@ useArtworkHead(artwork, jsonld)
         Maak een variant
       </IconLink>
     </p>
+
+    <FediverseShare
+      :artwork-id="artwork.id"
+      :initial="data!.share"
+    />
 
     <RouteView :route="artwork.route" />
 

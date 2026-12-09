@@ -1,7 +1,7 @@
 // Receives Webmentions (https://www.w3.org/TR/webmention/) for artwork pages; the check runs after the reply.
 import { artworkPath, getArtwork } from '../utils/artworks'
 import { createRateLimit } from '../utils/rateLimit'
-import { fetchOptions } from '../utils/webmention/fetch'
+import { fetchOptions } from '../utils/safeFetch'
 import { verifyMention } from '../utils/webmention/receive'
 import { saveMention } from '../utils/webmention/store'
 

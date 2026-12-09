@@ -6,7 +6,7 @@ import { findRouteCached } from '../utils/sparql/cache'
 import { sparqlConfig } from '../utils/sparql/config'
 import { isDmgWork } from '../utils/sparql/dmg'
 import { createRateLimit } from '../utils/rateLimit'
-import { fetchOptions } from '../utils/webmention/fetch'
+import { fetchOptions } from '../utils/safeFetch'
 import { pingOnCreate } from '../utils/webmention/send'
 
 const rateLimited = createRateLimit(10, 10 * 60 * 1000)

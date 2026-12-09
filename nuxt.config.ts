@@ -12,6 +12,16 @@ export default defineNuxtConfig({
 
   // Overridable in .env with NUXT_<KEY>.
   runtimeConfig: {
+    activitypub: {
+      // PEM from `pnpm ap:keygen`. Secret: only ever in .env.
+      privateKey: '',
+      // The Fediverse account every shared artwork is delivered to and mentions, e.g. @you@mastodon.social.
+      targetAccount: '',
+    },
+    fetch: {
+      // Comma-separated host:port pairs that may sit on a local address, e.g. a local Mastodon. Empty in production.
+      privateHosts: '',
+    },
     sparql: {
       dmgEndpoint: 'https://stad.gent/sparql',
       dmgGraph: 'http://stad.gent/ldes/dmg',
