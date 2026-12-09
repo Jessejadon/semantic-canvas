@@ -1,16 +1,14 @@
-// Credit lines for the works' photos, shared by the canvas and the server-rendered artwork page.
 import type { Route } from '#shared/types/route'
 
 export interface PhotoCredit {
   id: string
   work: string
-  /** The work's own web page (DMG object page or Wikidata item). */
   page: string
   license?: string
   credit?: string
 }
 
-/** Short name of a photo's license, for the credits ("CC0", "CC BY-NC-ND 4.0", "auteursrechtelijk beschermd"). */
+/** "CC0", "CC BY-NC-ND 4.0", "auteursrechtelijk beschermd" */
 export function licenseLabel(license: string): string {
   if (/publicdomain\/zero/.test(license)) return 'CC0'
   if (/publicdomain\/mark/.test(license)) return 'publiek domein'
@@ -20,7 +18,6 @@ export function licenseLabel(license: string): string {
   return 'licentie'
 }
 
-/** One credit line per work with a photo. */
 export function photoCreditsOf(route: Route): PhotoCredit[] {
   return route.nodes
     .filter(node => node.image)

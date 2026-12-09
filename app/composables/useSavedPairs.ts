@@ -1,6 +1,4 @@
-// Saved start/end pairs ("Bewaarde verbindingen"), kept in this browser's localStorage for now.
-// Everything that touches storage is in this file, so it can later be swapped for the user's Solid Pod
-// without changing the components.
+// Saved start/end pairs, in localStorage for now. All storage access lives here, so it can move to Solid later.
 import type { SavedPair, WorkSearchResult } from '#shared/types/route'
 
 const STORAGE_KEY = 'semantic-canvas:saved-pairs'
@@ -15,7 +13,7 @@ const isSavedPair = (value: unknown): value is SavedPair =>
   && isWork((value as SavedPair).from) && isWork((value as SavedPair).to)
   && typeof (value as SavedPair).savedAt === 'string'
 
-/** Stored pairs; anything malformed (older format, manual edits) is skipped instead of breaking the page. */
+/** Malformed entries (older format, manual edits) are skipped. */
 function readStorage(): SavedPair[] {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]')
@@ -29,8 +27,7 @@ function readStorage(): SavedPair[] {
 const samePair = (pair: SavedPair, from: string, to: string) => pair.from.id === from && pair.to.id === to
 
 export function useSavedPairs() {
-  // Shared between every component that uses the composable. Empty during server rendering:
-  // localStorage only exists in the browser, so the list is filled once the page is mounted.
+  // Filled on mount: localStorage doesn't exist during server rendering.
   const pairs = useState<SavedPair[]>('saved-pairs', () => [])
   const loaded = useState('saved-pairs-loaded', () => false)
 
@@ -46,14 +43,13 @@ export function useSavedPairs() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
     }
     catch (err) {
-      // Private mode or a full storage: keep the list for this visit only.
+      // Private mode or full storage: keep the list for this visit only.
       console.warn('[saved-pairs] could not write localStorage:', err)
     }
   }
 
   const isSaved = (from: string, to: string) => pairs.value.some(pair => samePair(pair, from, to))
 
-  /** Save a pair (newest first). Saving the same direction twice does nothing. */
   function save(from: WorkSearchResult, to: WorkSearchResult) {
     if (isSaved(from.id, to.id)) return
     write([{ from, to, savedAt: new Date().toISOString() }, ...pairs.value])

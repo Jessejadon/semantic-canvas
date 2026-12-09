@@ -1,7 +1,9 @@
 <template>
   <div>
     <NuxtRouteAnnouncer />
-    <NuxtPage />
+    <NuxtLayout>
+      <NuxtPage />
+    </NuxtLayout>
   </div>
 </template>
 
@@ -37,5 +39,6 @@ body {
 }
 
 button { font: inherit; cursor: pointer; }
+.stack { display: flex; flex-direction: column; gap: 1.5rem; }
 button:disabled { cursor: not-allowed; opacity: 0.55; }
 </style>

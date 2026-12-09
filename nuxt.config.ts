@@ -1,6 +1,8 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   modules: ['@nuxt/eslint', '@nuxt/icon'],
+  // Atomic design folders (atoms/, molecules/, organisms/) without prefixing the component names.
+  components: [{ path: '~/components', pathPrefix: false }],
   devtools: { enabled: true },
 
   // Every value can be overridden in .env with NUXT_<KEY> (see .env.example).

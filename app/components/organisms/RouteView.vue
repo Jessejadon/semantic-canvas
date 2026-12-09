@@ -9,21 +9,17 @@ const STRATEGY_LABEL: Record<WikidataStrategy, string> = {
   hubBridge: 'via een werk met gedeelde kenmerken',
 }
 
-const usedFallback = computed(() => props.route.stats.endpoints.some(e => !e.includes('wikidata.org') && !e.includes('stad.gent')))
+const usedFallback = computed(() =>
+  props.route.stats.endpoints.some(e => !e.includes('wikidata.org') && !e.includes('stad.gent')))
 </script>
 
 <template>
-  <!-- The canvas shows the route; this text version stays available, folded away, for reading and accessibility. -->
-  <details class="route">
-    <summary>
-      <span class="heading">
-        <Icon
-          name="lucide:chevron-right"
-          class="chevron"
-        />
-        <Icon name="lucide:list" />
-        Route als tekst
-      </span>
+  <FoldSection
+    class="route"
+    title="Route als tekst"
+    icon="lucide:list"
+  >
+    <template #summary>
       <span class="stats">
         {{ props.route.hops }} stappen · {{ props.route.stats.queries }} SPARQL-queries ·
         {{ (props.route.stats.durationMs / 1000).toFixed(1) }} s
@@ -31,11 +27,13 @@ const usedFallback = computed(() => props.route.stats.endpoints.some(e => !e.inc
           · {{ STRATEGY_LABEL[props.route.stats.strategy] }}
         </template>
       </span>
-      <span
+      <AppPill
         v-if="usedFallback"
-        class="badge"
-      >QLever-fallback gebruikt</span>
-    </summary>
+        tone="warn"
+      >
+        QLever-fallback gebruikt
+      </AppPill>
+    </template>
 
     <ol>
       <template
@@ -46,14 +44,14 @@ const usedFallback = computed(() => props.route.stats.endpoints.some(e => !e.inc
           class="node"
           :class="[node.kind, node.source]"
         >
-          <span class="kind">{{ node.kind === 'work' ? 'werk' : node.kind === 'agent' ? 'maker' : node.kind === 'place' ? 'plaats' : 'begrip' }}</span>
+          <span class="kind">{{ KIND_LABEL[node.kind] }}</span>
           <a
             :href="node.page ?? node.id"
             :title="node.id"
             target="_blank"
             rel="noopener"
           >{{ node.label }}</a>
-          <span class="source">{{ node.source === 'dmg' ? 'DMG' : 'Wikidata' }}</span>
+          <span class="source">{{ SOURCE_LABEL[node.source] }}</span>
         </li>
         <li
           v-if="props.route.steps[i]"
@@ -74,32 +72,12 @@ const usedFallback = computed(() => props.route.stats.endpoints.some(e => !e.inc
         </li>
       </template>
     </ol>
-  </details>
+  </FoldSection>
 </template>
 
 <style scoped>
-.route summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem 0.75rem;
-  cursor: pointer;
-  list-style: none;
-}
-.route summary::-webkit-details-marker { display: none; }
-.heading { display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 700; }
-.chevron { transition: transform 0.15s; }
-.route[open] .chevron { transform: rotate(90deg); }
-.route[open] summary { margin-bottom: 0.75rem; }
 .stats { color: var(--muted); font-size: 0.875rem; }
-.badge {
-  padding: 0.1rem 0.5rem;
-  border-radius: 999px;
-  background: var(--warn-bg);
-  color: var(--warn-fg);
-  font-size: 0.8rem;
-}
-ol { list-style: none; margin: 0; padding: 0; }
+ol { margin: 0; padding: 0; list-style: none; }
 .node {
   display: grid;
   grid-template-columns: 5rem 1fr auto;

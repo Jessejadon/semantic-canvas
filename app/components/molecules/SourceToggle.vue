@@ -1,13 +1,9 @@
 <script setup lang="ts">
 import type { DataSource } from '#shared/types/route'
 
-// Goal 3 (Linked Data & SPARQL): switch the data source of the canvas between DMG and Wikidata.
 const source = defineModel<DataSource>({ required: true })
 
-const options: { value: DataSource, label: string }[] = [
-  { value: 'dmg', label: 'Design Museum Gent' },
-  { value: 'wikidata', label: 'Wikidata' },
-]
+const options = (Object.keys(SOURCE_NAME) as DataSource[]).map(value => ({ value, label: SOURCE_NAME[value] }))
 </script>
 
 <template>
