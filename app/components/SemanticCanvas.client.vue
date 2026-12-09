@@ -80,7 +80,7 @@ const canvasHighlight = shallowRef<{ nodes: number[], steps: number[] }>({ nodes
 const overlay = ref(false)
 watch(overlay, (on) => {
   if (!on) {
-    holding = false
+    holding.value = false
     simulation?.wake()
   }
 })
@@ -166,7 +166,27 @@ function buildSimulation(route: Route, width: number, height: number, previous: 
 
 let simulation: ForceSimulation | null = null
 /** True while a saved composition is shown as it was saved: resizing scales it, but the physics stay off. */
-let holding = false
+const holding = ref(false)
+/** A saved composition was given and has since been changed (dragged, or handed back to the physics). */
+const compositionChanged = computed(() => props.positions?.length === props.route.nodes.length && !holding.value)
+
+/** Put every node back where the saved composition has it, and hold it there again. */
+function restoreComposition() {
+  if (!simulation || !sketch || !props.positions) return
+  const saved = new Map(props.positions.map(position => [position.id, position]))
+  for (const node of simulation.nodes) {
+    const position = saved.get(node.id)
+    if (position) {
+      node.x = position.x * sketch.width
+      node.y = position.y * sketch.height
+    }
+    node.vx = 0
+    node.vy = 0
+    node.pinned = false
+  }
+  simulation.asleep = true
+  holding.value = true
+}
 /** The route the current simulation was built for; a different one rebuilds it on the next frame. */
 let simulatedRoute: Route | null = null
 
@@ -416,7 +436,7 @@ function createSketch(p: p5) {
     dragging = nodeAt(p.mouseX, p.mouseY)
     if (dragging < 0) return
     // Touching the composition hands it back to the physics.
-    holding = false
+    holding.value = false
     // A pinned node ignores the forces but still pulls on its neighbours through the springs.
     simulation.nodes[dragging]!.pinned = true
     dragVelocity = { x: 0, y: 0 }
@@ -584,7 +604,7 @@ function createSketch(p: p5) {
       // The saved composition belongs to its own route only.
       const composition = props.positions?.length === props.route.nodes.length ? props.positions : undefined
       simulation = buildSimulation(props.route, p.width, p.height, simulation, composition)
-      holding = !!composition
+      holding.value = !!composition
       simulatedRoute = props.route
       buildBundles(props.route)
       // Seed p5's Perlin noise with the route too, so its threads always sway the same way.
@@ -805,7 +825,7 @@ onMounted(async () => {
     if (sketch && (sketch.width !== width || sketch.height !== height)) {
       sketch.resizeCanvas(width, height)
       simulation?.resize(width, height)
-      if (holding && simulation) simulation.asleep = true
+      if (holding.value && simulation) simulation.asleep = true
     }
   })
   resizeObserver.observe(container.value)
@@ -931,6 +951,15 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="toolbar">
+      <button
+        v-if="compositionChanged"
+        type="button"
+        class="restore"
+        @click="restoreComposition"
+      >
+        <Icon name="lucide:undo-2" />
+        Herstel compositie
+      </button>
       <details
         v-if="props.credits && photoCredits.length && !expanded"
         class="credits"
@@ -1001,7 +1030,7 @@ onBeforeUnmount(() => {
 .credits ul { margin: 0.25rem 0 0; padding-left: 1.1rem; }
 .credits li { margin: 0.15rem 0; }
 .credits a { color: inherit; }
-.overlay-toggle, .expand-toggle {
+.overlay-toggle, .expand-toggle, .restore {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;

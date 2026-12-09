@@ -88,6 +88,12 @@ useHead({
         <Icon name="lucide:download" />
         Download PNG
       </a>
+      <!-- A saved artwork never changes (its PNG and page are shared and cached elsewhere): a new arrangement
+           is a new artwork, starting from this composition on the home page. -->
+      <NuxtLink :to="{ path: '/', query: { variant: artwork.id } }">
+        <Icon name="lucide:copy-plus" />
+        Maak een variant
+      </NuxtLink>
     </p>
 
     <RouteView :route="route" />
@@ -132,7 +138,7 @@ header h1 { margin: 0.5rem 0 0; font-size: 1.75rem; line-height: 1.25; }
 .back:hover { text-decoration: underline; }
 .meta { margin: 0.35rem 0 0; color: var(--muted); }
 .still { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }
-.actions { margin: -0.75rem 0 0; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; margin: -0.75rem 0 0; }
 .actions a { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--accent); }
 .credits h2 { margin: 0 0 0.5rem; font-size: 1rem; }
 .credits ul { margin: 0; padding-left: 1.1rem; color: var(--muted); font-size: 0.875rem; }

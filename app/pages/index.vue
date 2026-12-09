@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { CanvasApi } from '~/components/SemanticCanvas.client.vue'
+import type { Artwork } from '#shared/types/artwork'
 import type { DataSource, PathErrorData, Route, SavedPair, WorkSearchResult } from '#shared/types/route'
 
 useHead({ title: 'Semantic Canvas' })
@@ -126,6 +127,40 @@ watch(source, () => {
   if (loading.value || result.value || failure.value) findRoute()
 })
 
+// ---- "Maak een variant" on an artwork page: /?variant=<id> opens the same two works and source, and starts the
+// canvas from that artwork's composition. Saving creates a new artwork; the original never changes.
+const variant = ref<Pick<Artwork, 'source' | 'positions'> & { from: string, to: string } | null>(null)
+/** The composition to start from, only for the variant's own route (not after switching source or works). */
+const startPositions = computed(() => {
+  const route = result.value?.route
+  const v = variant.value
+  return route && v && route.source === v.source && route.nodes[0]?.id === v.from && route.nodes.at(-1)?.id === v.to
+    ? v.positions
+    : undefined
+})
+
+onMounted(async () => {
+  const id = useRoute().query.variant
+  if (typeof id !== 'string') return
+  // The address stays clean: reloading the page should not start the variant again.
+  await navigateTo('/', { replace: true })
+  try {
+    const { artwork } = await $fetch<{ artwork: Artwork }>(`/api/artworks/${encodeURIComponent(id)}`)
+    const start = artwork.route.nodes[0]!
+    const end = artwork.route.nodes.at(-1)!
+    variant.value = { from: start.id, to: end.id, source: artwork.source, positions: artwork.positions }
+    from.value = { id: start.id, title: start.label }
+    to.value = { id: end.id, title: end.label }
+    source.value = artwork.source
+    // Let the source watcher run first (nothing to redo yet), then search once.
+    await nextTick()
+    findRoute()
+  }
+  catch {
+    failure.value = { reason: 'upstream', message: 'Dit kunstwerk kon niet geladen worden om er een variant van te maken.' }
+  }
+})
+
 onBeforeUnmount(() => {
   clearInterval(ticker)
   pending?.abort()
@@ -234,6 +269,7 @@ onBeforeUnmount(() => {
       </p>
       <SemanticCanvas
         :route="result.route"
+        :positions="startPositions"
         @ready="onCanvasReady"
       />
       <div class="artwork-bar">
