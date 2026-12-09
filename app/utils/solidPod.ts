@@ -34,10 +34,51 @@ export async function loadProfile(webId: string, fetch: AuthFetch): Promise<PodP
   return { name: name || new URL(webId).hostname, podRoot: withSlash(pods[0] ?? new URL('/', webId).href) }
 }
 
+type SolidClient = Awaited<ReturnType<typeof solidClient>>
+
+const READ_ONLY = { read: true, append: false, write: false, control: false }
+
+/** Adds public read to a WAC resource's own ACL (created from the inherited one if needed); `inherit` also covers a folder's files. */
+async function publicWacRead(sc: SolidClient, url: string, fetch: AuthFetch, inherit: boolean) {
+  const resource = await sc.getResourceInfoWithAcl(url, { fetch })
+  if (!sc.hasAccessibleAcl(resource)) throw new Error(`No access to the rules of ${url}`)
+  let acl = sc.hasResourceAcl(resource)
+    ? sc.getResourceAcl(resource)
+    : sc.hasFallbackAcl(resource) ? sc.createAclFromFallbackAcl(resource) : null
+  if (!acl) throw new Error(`No rules to start from for ${url}`)
+  acl = sc.setPublicResourceAccess(acl, READ_ONLY)
+  if (inherit) acl = sc.setPublicDefaultAccess(acl, READ_ONLY)
+  await sc.saveAclFor(resource, acl, { fetch })
+}
+
 /**
- * Copies an artwork into a public folder of the Pod: the PNG, and the artwork's JSON-LD (with the route)
- * pointing at that copy. Rights are set per resource, as a folder's rights don't reach its files everywhere.
+ * WAC (Community Solid Server, solidcommunity.net): one rule on the folder that its files inherit.
+ * universalAccess silently skips WAC rules it fails to save, so it is only used for ACP (Inrupt).
  */
+async function makePublic(sc: SolidClient, folder: string, files: string[], fetch: AuthFetch) {
+  if (await sc.acp_ess_2.isAcpControlled(folder, { fetch })) {
+    for (const url of [folder, ...files]) {
+      const access = await sc.universalAccess.setPublicAccess(url, { read: true }, { fetch })
+      if (!access?.read) throw new Error(`Could not make ${url} public`)
+    }
+    return
+  }
+  await publicWacRead(sc, folder, fetch, true)
+  // A file with rules of its own doesn't inherit the folder's.
+  for (const url of files) {
+    if (sc.hasResourceAcl(await sc.getResourceInfoWithAcl(url, { fetch }))) await publicWacRead(sc, url, fetch, false)
+  }
+}
+
+/** Asked without the session, the way an <img> or another app sees it. */
+async function assertPublic(urls: string[]) {
+  for (const url of urls) {
+    const response = await globalThis.fetch(url, { method: 'HEAD', credentials: 'omit', cache: 'no-store' })
+    if (!response.ok) throw new Error(`${url} is not public (HTTP ${response.status})`)
+  }
+}
+
+/** Copies an artwork into a public folder of the Pod: the PNG, and the artwork's JSON-LD (with the route) pointing at that copy. */
 export async function saveArtworkToPod(artworkId: string, podRoot: string, fetch: AuthFetch): Promise<string> {
   const sc = await solidClient()
   const { artwork, jsonld } = await $fetch<{ artwork: Artwork, jsonld: Record<string, unknown> }>(`/api/artworks/${encodeURIComponent(artworkId)}`)
@@ -45,7 +86,9 @@ export async function saveArtworkToPod(artworkId: string, podRoot: string, fetch
   const pngUrl = `${folder}${artwork.id}.png`
   const fileUrl = `${folder}${artwork.id}.jsonld`
 
-  const png = await (await globalThis.fetch(artwork.imageUrl)).blob()
+  const image = await globalThis.fetch(artwork.imageUrl)
+  if (!image.ok || image.headers.get('content-type') !== 'image/png') throw new Error(`No PNG at ${artwork.imageUrl}`)
+  const png = await image.blob()
   await sc.overwriteFile(pngUrl, png, { contentType: 'image/png', fetch })
   const document = { ...jsonld, image: { '@id': pngUrl, '@type': 'schema:ImageObject' } }
   await sc.overwriteFile(fileUrl, new Blob([JSON.stringify(document, null, 2)], { type: 'application/ld+json' }), {
@@ -53,10 +96,8 @@ export async function saveArtworkToPod(artworkId: string, podRoot: string, fetch
     fetch,
   })
 
-  for (const url of [folder, pngUrl, fileUrl]) {
-    const access = await sc.universalAccess.setPublicAccess(url, { read: true }, { fetch })
-    if (!access?.read) throw new Error(`Could not make ${url} public`)
-  }
+  await makePublic(sc, folder, [pngUrl, fileUrl], fetch)
+  await assertPublic([pngUrl, fileUrl])
   return fileUrl
 }
 

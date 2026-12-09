@@ -18,7 +18,9 @@ export function usePodSave() {
     catch (err) {
       console.error('[solid]', err)
       state.value = 'error'
-      error.value = 'Bewaren in je Pod is mislukt. Heeft deze app schrijfrechten (en controle over toegang) gekregen bij het inloggen?'
+      error.value = String(err).includes('is not public')
+        ? 'Het kunstwerk staat in je Pod, maar is niet openbaar: je Pod weigerde de toegangsregels. Probeer opnieuw of controleer de rechten van de map semantic-canvas.'
+        : 'Bewaren in je Pod is mislukt. Heeft deze app schrijfrechten (en controle over toegang) gekregen bij het inloggen?'
     }
   }
 
