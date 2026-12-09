@@ -1,4 +1,3 @@
-// GET /api/artworks/:id → one saved artwork (route snapshot, composition and image URL) and its JSON-LD.
 import type { Artwork } from '#shared/types/artwork'
 import { artworkToJsonLd, getArtwork, type ArtworkJsonLd } from '../../utils/artworks'
 

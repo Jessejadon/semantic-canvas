@@ -2,7 +2,7 @@ import type { H3Event } from 'h3'
 import type { DmgConfig } from './dmg'
 import type { WikidataConfig } from './wikidata'
 
-/** Typed view on runtimeConfig.sparql (values from .env arrive as strings or numbers). */
+/** Values from .env arrive as strings. */
 export function sparqlConfig(event: H3Event): { dmg: DmgConfig, wikidata: WikidataConfig } {
   const c = useRuntimeConfig(event).sparql
   return {

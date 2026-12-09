@@ -1,5 +1,5 @@
-// Wikidata mode: route between two DMG works whose middle part runs through Wikidata.
-// Background for every choice in this file: docs/sparql-research.md §5–9.
+// Wikidata mode: the same two DMG works, with the middle of the route through Wikidata.
+// The reasoning behind the strategies: docs/sparql-research.md.
 import type { HopType, Route, RouteNode, RouteStep, WikidataStrategy } from '#shared/types/route'
 import gettyWikidata from '../../data/getty-wikidata.json'
 import { isRetryable, QueryLog, sparqlIri, sparqlSelect, SparqlTimeoutError, type SparqlRow } from './client'
@@ -19,7 +19,7 @@ PREFIX wd: <http://www.wikidata.org/entity/>
 PREFIX wdt: <http://www.wikidata.org/prop/direct/>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>`
 
-/** The DMG hop types mirrored on Wikidata properties (§8). Order = preference when ranking. */
+/** Mirrors the DMG hop types, so both sources answer the same question. */
 export const WIKIDATA_HOP_PROPERTIES: Record<HopType, string[]> = {
   maker: ['P170', 'P84', 'P287'], // creator, architect, designed by
   material: ['P186'], // made from material
@@ -38,24 +38,19 @@ const NON_MAKER_PROPERTIES = [...PROPERTY_TO_HOP].filter(([, hop]) => hop !== 'm
 
 const WD_ENTITY = 'http://www.wikidata.org/entity/'
 const WD_DIRECT = 'http://www.wikidata.org/prop/direct/'
-/** "human" — never a meaningful hub between works. */
+/** "human": never a meaningful link between works. */
 const BLOCKED_HUBS = new Set([`${WD_ENTITY}Q5`])
-
-// ---------------------------------------------------------------- transport
 
 let lastRequestAt = 0
 
-/** Space requests out: both Wikidata endpoints answer bursts with HTTP 429. */
+/** Both endpoints answer bursts with HTTP 429. */
 async function throttle(minIntervalMs: number): Promise<void> {
   const wait = lastRequestAt + minIntervalMs - Date.now()
   lastRequestAt = Date.now() + Math.max(wait, 0)
   if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait))
 }
 
-/**
- * Official endpoint first. On HTTP 429/5xx or a broken-off response, retry once on the QLever fallback.
- * A timeout is NOT retried: it propagates as SparqlTimeoutError and becomes the visual warning (goal 2).
- */
+/** Falls back to QLever on 429/5xx, but never after a timeout: that becomes the visible warning. */
 async function select(cfg: WikidataConfig, log: QueryLog, query: string): Promise<SparqlRow[]> {
   const full = `${WD_PREFIXES}\n${query}`
   await throttle(cfg.minIntervalMs)
@@ -73,17 +68,11 @@ async function select(cfg: WikidataConfig, log: QueryLog, query: string): Promis
 const propertyId = (iri: string) => iri.replace(WD_DIRECT, '')
 const hopOfProperty = (iri: string) => PROPERTY_TO_HOP.get(propertyId(iri))!
 
-// ---------------------------------------------------------------- mapping DMG hubs to Wikidata (§9c, §9d)
-
 interface MappedHub extends WorkHub {
   qid: string
 }
 
-/**
- * Getty AAT / TGN IRI → Wikidata QID (via P1014 / P1667), from the pre-built table
- * server/data/getty-wikidata.json (built by `pnpm data:wikidata-map`). A live lookup took 0.3–12 s
- * for the same IDs, so it is kept out of the 5 s route budget.
- */
+/** From a pre-built table (`pnpm data:wikidata-map`): a live lookup took up to 12 s. */
 function gettyToWikidata(hub: string): string | undefined {
   const [, vocab, id] = hub.match(/^http:\/\/vocab\.getty\.edu\/(aat|tgn)\/(\d+)$/) ?? []
   if (!vocab || !id) return undefined
@@ -103,47 +92,38 @@ async function mappedHubsOfWorks(
   })) as [MappedHub[], MappedHub[]]
 }
 
-// ---------------------------------------------------------------- the three strategies
-
-/** A route candidate before labels are attached. */
 interface Candidate {
   strategy: WikidataStrategy
   ids: string[]
   steps: Omit<RouteStep, 'from' | 'to'>[]
-  /** Nodes that only exist in Wikidata (not DMG hubs), with their kind. */
   wikidataNodes: Map<string, RouteNode['kind']>
 }
 
 const dmgStep = (hop: HopType) => ({ hop, property: DMG_HOP_PATHS[hop], source: 'dmg' as const })
 const wdStep = (propertyIri: string) => ({ hop: hopOfProperty(propertyIri), property: `wdt:${propertyId(propertyIri)}`, source: 'wikidata' as const })
 
-/**
- * DMG hubs that both works already share (e.g. "vaas"). A shared hub is the DMG route itself, so it is
- * never a Wikidata answer on its own; it can still be one end of a bridge through a Wikidata work.
- */
+/** A hub both works already share is the DMG route, so never a Wikidata answer on its own. */
 function sharedHubs(a: MappedHub[], b: MappedHub[]): string[] {
   const qidsB = new Set(b.map(h => h.qid))
   return [...new Set(a.filter(h => qidsB.has(h.qid)).map(h => h.hub))]
 }
 
-/** True when the two hub lists contain at least one pair of different QIDs (the bridges need ?ha != ?hb). */
+/** The bridges need two different hubs (?ha != ?hb). */
 const hasDistinctPair = (a: MappedHub[], b: MappedHub[]) => a.some(ha => b.some(hb => hb.qid !== ha.qid))
 
-/** Strategies that actually sent a query, for the "no route via Wikidata" explanation. */
+/** Strategies that sent a query, to explain a "no route". */
 type Tried = WikidataStrategy[]
 
 const qidValues = (hubs: MappedHub[]) => [...new Set(hubs.map(h => h.qid))].map(sparqlIri).join(' ')
 
-/** Pick the most specific bridge row (maker/material before object type) and orient it from → to. */
+/** The most specific row (maker before object type), oriented from → to. */
 function bestBridge(
   strategy: WikidataStrategy, from: string, to: string, rows: SparqlRow[],
-  /** Which side the ?ha column belongs to. */
   haSide: 'a' | 'b', a: MappedHub[], b: MappedHub[],
 ): Candidate | null {
   if (!rows.length) return null
   const score = (row: SparqlRow) => HOP_RANK[hopOfProperty(row.pa!)] + HOP_RANK[hopOfProperty(row.pb!)]
   const best = [...rows].sort((x, y) => score(x) - score(y))[0]!
-  // Normalise to: hubA (side a) —propA— work —propB— hubB (side b)
   const [qidA, propA, qidB, propB] = haSide === 'a'
     ? [best.ha!, best.pa!, best.hb!, best.pb!]
     : [best.hb!, best.pb!, best.ha!, best.pa!]
@@ -157,10 +137,7 @@ function bestBridge(
   }
 }
 
-/**
- * Strategy 1 — maker bridge: a Wikidata work BY a maker of one side that shares any hub with the other side.
- * A → maker ← work → hub ← B. Anchored on a maker (a few hundred works), so it stays well under 5 s.
- */
+/** A → maker ← work → hub ← B. Anchored on a maker's few hundred works, so it is cheap. */
 async function makerBridge(cfg: WikidataConfig, log: QueryLog, tried: Tried, from: string, to: string, a: MappedHub[], b: MappedHub[]): Promise<Candidate | null> {
   for (const [anchorSide, makers, other] of [['a', a, b], ['b', b, a]] as const) {
     const anchors = makers.filter(h => h.hop === 'maker')
@@ -184,16 +161,13 @@ LIMIT 200`)
 }
 
 /**
- * Strategy 3 (last resort) — hub bridge: a Wikidata work that shares a material/technique/type with BOTH works.
- * A → hubA ← work → hubB ← B (§9d). Expensive: hubs like "silver" or "vase" have tens of thousands of
- * works, so this is the query most likely to hit the 5 s timeout. Places are left out: they made it
- * 2–3× slower (France, Belgium, … are huge).
+ * A → hub ← work → hub ← B. The last resort: hubs like "zilver" have tens of thousands of works.
+ * Places are left out; they made it 2–3× slower.
  */
 async function hubBridge(cfg: WikidataConfig, log: QueryLog, tried: Tried, from: string, to: string, a: MappedHub[], b: MappedHub[]): Promise<Candidate | null> {
   const usable = (hubs: MappedHub[]) => hubs.filter(h => h.hop !== 'maker' && h.hop !== 'place')
   const ha = usable(a)
   const hb = usable(b)
-  // Two works that only have "vaas" in common leave no pair to bridge: skip the (expensive) query.
   if (!hasDistinctPair(ha, hb)) return null
   tried.push('hubBridge')
   const rows = await select(cfg, log, `
@@ -211,9 +185,8 @@ LIMIT 200`)
 }
 
 /**
- * Strategy 2 — maker meet in the middle (§8): for each side, the makers' Wikidata works and their
- * material/technique/place/type; intersect in code. A → maker ← workA → hub ← workB → maker ← B.
- * Only makers are expanded: material hubs are far too large (§9d).
+ * A → maker ← work → hub ← work → maker ← B: both makers' works and their hubs, intersected in code.
+ * Only makers are small enough to expand.
  */
 async function makerMeetInMiddle(cfg: WikidataConfig, log: QueryLog, tried: Tried, from: string, to: string, a: MappedHub[], b: MappedHub[]): Promise<Candidate | null> {
   const makersA = a.filter(h => h.hop === 'maker')
@@ -244,8 +217,7 @@ LIMIT 20000`)
   }
   const hubsA = byHub(sideA)
   const hubsB = byHub(sideB)
-  // Rarest shared hub first: fewer works using it = more specific connection.
-  // TODO: replace with global inverse frequency (predicate weight) — see docs/sparql-research.md open issues.
+  // Rarest shared hub first. TODO: use the global predicate weight instead.
   const shared = [...hubsA.keys()]
     .filter(hub => hubsB.has(hub))
     .sort((x, y) => hubsA.get(x)!.length + hubsB.get(x)!.length - hubsA.get(y)!.length - hubsB.get(y)!.length)
@@ -265,22 +237,16 @@ LIMIT 20000`)
   }
 }
 
-/** The image (P18) of a Wikidata item: a Commons "Special:FilePath" IRI, or null. */
+/** P18, as a Commons Special:FilePath IRI. */
 export async function wikidataImageFile(cfg: WikidataConfig, log: QueryLog, item: string): Promise<string | null> {
   const [row] = await select(cfg, log, `SELECT ?file WHERE { ${sparqlIri(item)} wdt:P18 ?file } LIMIT 1`)
   return row?.file ?? null
 }
 
-// ---------------------------------------------------------------- labels and entry point
-
-/** Label languages in order of preference. "mul" is Wikidata's language-independent default label. */
+/** "mul" is Wikidata's language-independent default label. */
 const LABEL_LANGUAGES = ['nl', 'en', 'mul']
 
-/**
- * Dutch label, then English, then "mul"; the QID only as last resort (§9d: many works lack a Dutch label).
- * Unlike route queries, a timeout here is retried on the fallback endpoint: the route is already found,
- * so the 5 s warning (goal 2) is not at stake, and a route without labels is not worth showing.
- */
+/** Unlike route queries, a timeout here is retried on the fallback: the route is already found. */
 async function wikidataLabels(cfg: WikidataConfig, log: QueryLog, iris: string[]): Promise<Map<string, string>> {
   if (!iris.length) return new Map()
   const query = `
@@ -314,9 +280,6 @@ export async function findWikidataRoute(dmg: DmgConfig, wd: WikidataConfig, from
   if (!hubsA.length) throw new NoWikidataLinkError(from)
   if (!hubsB.length) throw new NoWikidataLinkError(to)
 
-  // Every Wikidata-mode route passes through at least one Wikidata work: a hub the two works already
-  // share is the DMG route, so it is not an answer here (docs/sparql-research.md §10).
-  // Cheapest and most specific first; the expensive hub bridge is the last resort.
   const tried: Tried = []
   const candidate = await makerBridge(wd, log, tried, from, to, hubsA, hubsB)
     ?? await makerMeetInMiddle(wd, log, tried, from, to, hubsA, hubsB)
@@ -333,8 +296,7 @@ export async function findWikidataRoute(dmg: DmgConfig, wd: WikidataConfig, from
   const [dmgLabelMap, pages, wdLabelMap] = await Promise.all([
     dmgLabels(dmg, log, dmgIds),
     workPages(dmg, log, dmgIds),
-    // A failed label query must not throw away a route that was found: show QIDs, but flag the route
-    // so the cache does not keep it (server/utils/sparql/cache.ts).
+    // Keep the route with QIDs, flagged so the cache doesn't keep it.
     wikidataLabels(wd, log, wikidataIds).catch((err) => {
       console.warn('[wikidata] label query failed, showing QIDs instead:', (err as Error).message)
       labelsMissing = true

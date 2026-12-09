@@ -1,4 +1,3 @@
-// GET /api/search?q=vaas → DMG works whose title or maker name contains the term.
 import type { WorkSearchResult } from '#shared/types/route'
 import { sparqlConfig } from '../utils/sparql/config'
 import { searchWorks } from '../utils/sparql/dmg'

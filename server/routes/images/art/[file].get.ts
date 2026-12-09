@@ -1,4 +1,4 @@
-// GET /images/art/<id>.png → the canvas of a saved artwork. Kept outside /art/*, which belongs to the artwork pages.
+// Outside /art/*, which belongs to the artwork pages.
 import { readArtworkImage } from '../../../utils/artworks'
 
 export default defineEventHandler((event) => {
@@ -7,7 +7,6 @@ export default defineEventHandler((event) => {
   if (!png) throw createError({ statusCode: 404, statusMessage: 'Afbeelding niet gevonden' })
   setResponseHeaders(event, {
     'Content-Type': 'image/png',
-    // An artwork never changes once saved.
     'Cache-Control': 'public, max-age=31536000, immutable',
     'Access-Control-Allow-Origin': '*',
   })

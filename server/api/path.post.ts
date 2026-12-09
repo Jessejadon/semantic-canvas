@@ -1,4 +1,3 @@
-// POST /api/path { from, to, source } → the route between two DMG works, as data and as JSON-LD.
 import type { PathErrorData, PathRequest, Route, WikidataStrategy } from '#shared/types/route'
 import { findRouteCached } from '../utils/sparql/cache'
 import { SparqlHttpError, SparqlIncompleteResponseError, SparqlTimeoutError } from '../utils/sparql/client'
@@ -13,7 +12,6 @@ const TRIED_LABEL: Record<WikidataStrategy, string> = {
   hubBridge: 'werken met hun materialen, technieken of objecttypes',
 }
 
-/** Dutch explanation of why Wikidata mode found nothing beyond what DMG already shows. */
 function noWikidataRouteMessage(err: NoWikidataRouteError): string {
   const shared = err.sharedHubs.length
     ? `Deze werken delen enkel ${err.sharedHubs.map(label => `'${label}'`).join(', ')}, en die verbinding toont de DMG-route al. `

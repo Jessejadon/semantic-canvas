@@ -1,17 +1,12 @@
-// The app's SQLite database (artworks now; webmentions and followers later), with Node's built-in node:sqlite:
-// no native package to install or build. The file lives in .data/ (gitignored), next to the route cache.
+// node:sqlite is built into Node, so there is no native package to build.
 import { mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
-/** Where the database file is, relative to the working directory (the project root in dev and in preview). */
 export const DATA_DIR = resolve('.data')
 const DB_FILE = resolve(DATA_DIR, 'semantic-canvas.db')
 
-/**
- * Schema migrations, applied in order. PRAGMA user_version records how many have run, so a new one is just
- * appended here (never edit one that has shipped).
- */
+/** PRAGMA user_version counts the ones that ran: only ever append. */
 const MIGRATIONS: string[] = [
   `CREATE TABLE artworks (
     id TEXT PRIMARY KEY,
@@ -28,7 +23,6 @@ const MIGRATIONS: string[] = [
 
 let db: DatabaseSync | undefined
 
-/** The open database, created and migrated on first use. */
 export function useDb(): DatabaseSync {
   if (db) return db
   mkdirSync(dirname(DB_FILE), { recursive: true })

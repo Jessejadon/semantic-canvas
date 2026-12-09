@@ -1,11 +1,5 @@
-// Builds server/data/getty-wikidata.json: the Getty AAT / TGN concepts used by Design Museum Gent,
-// mapped to Wikidata QIDs via P1014 (AAT ID) and P1667 (TGN ID).
-//
-// Why a pre-built file instead of a live query: this is a fixed vocabulary alignment of a few hundred
-// concepts, and the live lookup on query.wikidata.org varied from 0.3 s to 12 s for the same IDs
-// (docs/sparql-research.md, "Implementation notes"). The 5 s budget is for the route queries themselves.
-//
-// Run: pnpm data:wikidata-map   (re-run when the DMG collection changes)
+// Builds server/data/getty-wikidata.json: DMG's Getty AAT/TGN concepts → Wikidata QIDs (P1014, P1667).
+// Pre-built because the live lookup took up to 12 s. Re-run when the collection changes: pnpm data:wikidata-map
 import { writeFileSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -41,7 +35,6 @@ async function select(endpoints, query) {
   throw new Error('Gave up after 6 attempts')
 }
 
-// 1. All AAT and TGN hubs used in the DMG graph (same property paths as server/utils/sparql/dmg.ts).
 const HUB_PATHS = [
   'crm:P108i_was_produced_by/crm:P32_used_general_technique/crm:P2_has_type',
   'crm:P46_is_composed_of/crm:P45_consists_of/crm:P2_has_type',
@@ -59,7 +52,6 @@ const ids = { aat: [], tgn: [] }
 for (const hub of hubs) ids[hub.includes('/aat/') ? 'aat' : 'tgn'].push(hub.split('/').pop())
 console.log(`DMG uses ${ids.aat.length} AAT and ${ids.tgn.length} TGN concepts`)
 
-// 2. Map them to Wikidata in batches.
 const mapping = { aat: {}, tgn: {} }
 for (const [vocab, property] of [['aat', 'P1014'], ['tgn', 'P1667']]) {
   for (let i = 0; i < ids[vocab].length; i += 200) {

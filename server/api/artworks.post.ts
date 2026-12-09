@@ -1,6 +1,4 @@
-// POST /api/artworks { from, to, source, png, positions } → save the canvas as a public artwork.
-// The route itself is looked up again on the server (normally a cache hit), so a client can only
-// choose the composition, never invent the semantic route it claims to show.
+// The route is looked up again (normally a cache hit): a client chooses the composition, never the route.
 import type { NodePosition, SaveArtworkRequest } from '#shared/types/artwork'
 import type { Route } from '#shared/types/route'
 import { createArtwork, decodePng, MAX_PNG_BYTES } from '../utils/artworks'
@@ -10,7 +8,7 @@ import { isDmgWork } from '../utils/sparql/dmg'
 
 const RATE_WINDOW_MS = 10 * 60 * 1000
 const RATE_MAX = 10
-/** Save times per client IP, in memory only: the IP is never written to disk. */
+/** In memory only: IPs are never stored. */
 const recentSaves = new Map<string, number[]>()
 
 function rateLimited(ip: string): boolean {
@@ -22,14 +20,12 @@ function rateLimited(ip: string): boolean {
   }
   times.push(now)
   recentSaves.set(ip, times)
-  // Forget clients whose window has passed, so the map cannot grow without bound.
   if (recentSaves.size > 1000) {
     for (const [key, list] of recentSaves) if (list.every(t => now - t >= RATE_WINDOW_MS)) recentSaves.delete(key)
   }
   return false
 }
 
-/** Positions for nodes of this route only, normalized to the canvas (0–1). */
 function validPositions(value: unknown, route: Route): NodePosition[] | undefined {
   if (!Array.isArray(value)) return undefined
   const ids = new Set(route.nodes.map(n => n.id))
@@ -42,7 +38,7 @@ function validPositions(value: unknown, route: Route): NodePosition[] | undefine
 }
 
 export default defineEventHandler(async (event) => {
-  // The PNG arrives base64-encoded: about 4/3 of its size, plus the rest of the body.
+  // Base64 is about 4/3 of the PNG's size.
   if (Number(getRequestHeader(event, 'content-length') ?? 0) > MAX_PNG_BYTES * 1.4) {
     throw createError({ statusCode: 413, statusMessage: 'De afbeelding is te groot' })
   }

@@ -1,4 +1,3 @@
-// GET /api/artworks?limit=20 → the newest saved artworks.
 import type { ArtworkSummary } from '#shared/types/artwork'
 import { listArtworks } from '../utils/artworks'
 

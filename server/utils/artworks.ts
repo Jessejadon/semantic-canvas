@@ -1,5 +1,4 @@
-// Saved artworks: a route snapshot plus its composition in SQLite, and the canvas as a PNG file next to it.
-// Everything that shares an artwork (its page, RSS, ActivityPub, Webmention, Solid) starts from here.
+// An artwork: a route snapshot and its composition in SQLite, the canvas as a PNG file beside it.
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -9,11 +8,10 @@ import { DATA_DIR, useDb } from './db'
 import { routeToJsonLd } from './sparql/jsonld'
 
 const IMAGE_DIR = resolve(DATA_DIR, 'artworks')
-/** The first 8 bytes of every PNG file. */
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
-/** A full-window canvas on a high-density screen with photos stays well below this. */
 export const MAX_PNG_BYTES = 8 * 1024 * 1024
-const ID_ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789' // no 0/o, 1/l: easy to read aloud and type
+/** No 0/o or 1/l. 32 letters, so every random byte maps evenly. */
+const ID_ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789'
 const ID_LENGTH = 8
 
 interface ArtworkRow {
@@ -25,11 +23,10 @@ interface ArtworkRow {
   positions_json: string | null
 }
 
-/** Valid IDs only: they end up in file paths. */
+/** IDs end up in file paths. */
 export const isArtworkId = (id: string) => new RegExp(`^[${ID_ALPHABET}]{${ID_LENGTH}}$`).test(id)
 
 function newId(): string {
-  // 32 letters, so every random byte maps evenly onto one of them.
   return [...randomBytes(ID_LENGTH)].map(byte => ID_ALPHABET[byte % ID_ALPHABET.length]).join('')
 }
 
@@ -37,7 +34,6 @@ export const artworkPath = (id: string) => `/art/${id}`
 export const artworkImagePath = (id: string) => `/images/art/${id}.png`
 const imageFile = (id: string) => resolve(IMAGE_DIR, `${id}.png`)
 
-/** The PNG bytes from a data URL, or null when it is not a PNG of an acceptable size. */
 export function decodePng(dataUrl: string): Buffer | null {
   const [, base64] = dataUrl.match(/^data:image\/png;base64,([A-Za-z0-9+/=]+)$/) ?? []
   if (!base64 || (base64.length * 3) / 4 > MAX_PNG_BYTES) return null
@@ -63,12 +59,11 @@ function toArtwork(row: ArtworkRow, siteUrl: string): Artwork {
   }
 }
 
-/** Store a new artwork: the PNG first, then the row, so a row never points at a missing image. */
+/** The PNG first, so a row never points at a missing image. */
 export function createArtwork(route: Route, png: Buffer, positions: NodePosition[] | undefined, siteUrl: string): Artwork {
   const db = useDb()
   mkdirSync(IMAGE_DIR, { recursive: true })
   let id = newId()
-  // 32^8 ≈ 10^12 IDs: a clash is near impossible, but cheap to rule out.
   while (db.prepare('SELECT 1 FROM artworks WHERE id = ?').get(id)) id = newId()
   writeFileSync(imageFile(id), png)
   const row: ArtworkRow = {
@@ -76,7 +71,6 @@ export function createArtwork(route: Route, png: Buffer, positions: NodePosition
     created_at: new Date().toISOString(),
     source: route.source,
     title: titleOf(route),
-    // `cached` says how this request was answered; it is not part of the artwork.
     route_json: JSON.stringify({ ...route, stats: { ...route.stats, cached: undefined } }),
     positions_json: positions ? JSON.stringify(positions) : null,
   }
@@ -92,7 +86,6 @@ export function getArtwork(id: string, siteUrl: string): Artwork | null {
   return row ? toArtwork(row, siteUrl) : null
 }
 
-/** The newest artworks first. */
 export function listArtworks(siteUrl: string, limit = 20): ArtworkSummary[] {
   const rows = useDb().prepare('SELECT * FROM artworks ORDER BY created_at DESC LIMIT ?').all(Math.min(Math.max(limit, 1), 100)) as unknown as ArtworkRow[]
   return rows.map((row) => {
@@ -101,7 +94,6 @@ export function listArtworks(siteUrl: string, limit = 20): ArtworkSummary[] {
   })
 }
 
-/** The PNG of an artwork, or null. */
 export function readArtworkImage(id: string): Buffer | null {
   if (!isArtworkId(id)) return null
   try {
@@ -112,10 +104,7 @@ export function readArtworkImage(id: string): Buffer | null {
   }
 }
 
-/**
- * The artwork as JSON-LD: a schema.org VisualArtwork (the canvas PNG) whose subject is the semantic route it shows.
- * Embedded in the artwork page and, later, stored in Solid and attached to the ActivityPub Note.
- */
+/** A schema.org VisualArtwork about the route it shows. */
 export function artworkToJsonLd(artwork: Artwork, siteUrl: string) {
   const { '@context': context, ...route } = routeToJsonLd(artwork.route, siteUrl)
   return {

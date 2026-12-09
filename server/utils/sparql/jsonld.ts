@@ -1,5 +1,3 @@
-// Serialise a Route as a JSON-LD document. This is the "dataset" that the canvas visualises,
-// that the debug panel shows raw (goal 4), and that will later be stored in Solid and shared via ActivityPub.
 import type { Route, NodeKind } from '#shared/types/route'
 
 const TYPE_OF_KIND: Record<NodeKind, string> = {

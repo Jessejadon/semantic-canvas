@@ -1,5 +1,4 @@
-// Design Museum Gent queries on the Stad Gent SPARQL endpoint.
-// Background for every choice in this file: docs/sparql-research.md §1–4 and §9a.
+// Design Museum Gent on stad.gent/sparql. The reasoning behind the limits: docs/sparql-research.md.
 import type { HopType, NodeKind, Route, RouteNode, RouteStep, WorkSearchResult } from '#shared/types/route'
 import { isRetryable, QueryLog, sparqlIri, sparqlSelect, sparqlString, type SparqlRow } from './client'
 import { NoRouteError } from './errors'
@@ -20,7 +19,7 @@ PREFIX owl: <http://www.w3.org/2002/07/owl#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 PREFIX skos: <http://www.w3.org/2004/02/skos/core#>`
 
-/** One semantic hop = one of these property paths from an object version to a hub (§1). */
+/** One semantic hop: object version → hub. */
 export const DMG_HOP_PATHS: Record<HopType, string> = {
   maker: 'crm:P108i_was_produced_by/crm:P14_carried_out_by/la:equivalent',
   technique: 'crm:P108i_was_produced_by/crm:P32_used_general_technique/crm:P2_has_type',
@@ -30,13 +29,10 @@ export const DMG_HOP_PATHS: Record<HopType, string> = {
 }
 
 const WORK_PREFIX = 'https://stad.gent/id/mensgemaaktobject/dmg/'
-/** Cataloguing field types, not concepts: they would connect every object to every other one (§1). */
+/** Cataloguing field types, not concepts: they would connect every object to every other. */
 const EXCLUDED_HUB_PREFIX = 'https://www.projectcest.be'
 
-/**
- * Placeholder agents: "onbekend" (unknown) is the maker of 1,338 works. Sharing an unknown maker is not
- * a semantic connection, and expanding it produced a response too large for stad.gent (implementation note 6).
- */
+/** Sharing an unknown maker is no connection, and its 1,338 works overload stad.gent. */
 const PLACEHOLDER_HUBS = new Set([
   'https://stad.gent/id/agent/530000494', // onbekend
 ])
@@ -46,22 +42,13 @@ const MAX_HOPS = 6
 const MAX_QUERIES = 100
 const FRONTIER_CHUNK = 200
 const NEIGHBOUR_LIMIT = 10000
-/**
- * Rows per response. stad.gent randomly breaks off responses after ~5 s, more often the larger they are:
- * ~200 KB almost always, ~113 KB in 4 of 10 tries, 45–67 KB in none of 25 tries (implementation note 6).
- * Neighbour queries are therefore paged with ORDER BY + OFFSET, as CSV with one row per new node: ~100 bytes
- * a row, so 400 rows stay around 40 KB (implementation note 9).
- */
+/** stad.gent breaks off large responses (≥100 KB is risky): ~40 KB pages of CSV. */
 const PAGE_SIZE = 400
-/**
- * The meet check puts both sets in VALUES. Up to this many IRIs per set per query (a ~45 KB query worked),
- * and at most MEET_MAX_QUERIES queries; bigger checks fall back to the full expansion.
- */
 const MEET_CHUNK = 600
+/** Beyond this, the meet check costs more than the expansion it saves. */
 const MEET_MAX_QUERIES = 6
-/** A frontier of this many works or fewer is expanded straight away: one page, which finds any meeting too. */
+/** Small enough to expand in one page, which finds any meeting too. */
 const SMALL_WORK_FRONTIER = 20
-/** Waits before the retries of a failed query. */
 const RETRY_DELAYS_MS = [500, 1500]
 
 export function isDmgWork(iri: string): boolean {
@@ -75,7 +62,7 @@ export function nodeKindOf(iri: string): NodeKind {
   return 'concept'
 }
 
-/** One query on stad.gent, retried after a 503 (its cache server returns those now and then) or a broken-off response. */
+/** Retried after a 503 or a broken-off response, which stad.gent gives now and then. */
 async function select(cfg: DmgConfig, log: QueryLog, query: string, format: 'json' | 'csv' = 'json'): Promise<SparqlRow[]> {
   const full = `${DMG_PREFIXES}\n${query}`
   for (let attempt = 0; ; attempt++) {
@@ -91,16 +78,13 @@ async function select(cfg: DmgConfig, log: QueryLog, query: string, format: 'jso
   }
 }
 
-/** UNION of all hop paths between an object variable/IRI and a hub variable/IRI, binding ?hop. */
 function hopUnion(object: string, hub: string): string {
   return Object.entries(DMG_HOP_PATHS)
     .map(([hop, path]) => `{ ?version dct:isVersionOf ${object} ; ${path} ${hub} . BIND("${hop}" AS ?hop) }`)
     .join('\n    UNION ')
 }
 
-// ---------------------------------------------------------------- search
-
-/** Find works whose title or maker name contains the term (§2: bound label filters are fast). */
+/** Works whose title or maker contains the term. Filters bound to a label predicate stay fast. */
 export async function searchWorks(cfg: DmgConfig, term: string, limit = 25): Promise<WorkSearchResult[]> {
   const needle = sparqlString(term.toLowerCase())
   const rows = await select(cfg, new QueryLog(), `
@@ -120,9 +104,6 @@ LIMIT ${Math.min(Math.max(limit, 1), 100)}`)
   return rows.map(row => ({ id: row.work!, title: row.t ?? row.work!, maker: row.maker }))
 }
 
-// ---------------------------------------------------------------- random work
-
-/** The works a random pick chooses from: stable DMG work IDs that have a title. */
 const titledWorks = (graph: string) => `
     SELECT DISTINCT ?work WHERE {
       GRAPH <${graph}> {
@@ -131,13 +112,12 @@ const titledWorks = (graph: string) => `
       }
     }`
 
-/** Number of titled DMG works (5,923 on 2026-12-05). */
 export async function countWorks(cfg: DmgConfig): Promise<number> {
   const rows = await select(cfg, new QueryLog(), `SELECT (COUNT(*) AS ?n) WHERE { ${titledWorks(cfg.graph)} }`)
   return Number(rows[0]?.n ?? 0)
 }
 
-/** How many DMG works link to each hub, over all five hop types (input for the predicate weight). */
+/** How many DMG works share each hub: the basis of the predicate weight. */
 export async function hubWorkCounts(cfg: DmgConfig, log: QueryLog, hubs: string[]): Promise<Map<string, number>> {
   const unique = [...new Set(hubs)]
   if (!unique.length) return new Map()
@@ -152,10 +132,7 @@ GROUP BY ?hub`)
   return new Map(rows.map(row => [row.hub!, Number(row.n)]))
 }
 
-/**
- * The work at a position in the IRI-sorted list of titled works. A random position gives a random work.
- * (Not ORDER BY RAND(): stad.gent's cache server could answer an identical query with the same "random" work.)
- */
+/** Not ORDER BY RAND(): stad.gent's cache would answer an identical query with the same work. */
 export async function workAtOffset(cfg: DmgConfig, offset: number): Promise<WorkSearchResult | null> {
   const rows = await select(cfg, new QueryLog(), `
 SELECT ?work (SAMPLE(?title) AS ?t) (SAMPLE(?makerLabel) AS ?maker) WHERE {
@@ -174,9 +151,6 @@ GROUP BY ?work`)
   return row ? { id: row.work!, title: row.t ?? row.work!, maker: row.maker } : null
 }
 
-// ---------------------------------------------------------------- labels and hubs
-
-/** Labels for DMG works (title), agents (rdfs:label) and AAT/TGN concepts (skos:prefLabel / rdfs:label). */
 export async function dmgLabels(cfg: DmgConfig, log: QueryLog, iris: string[]): Promise<Map<string, string>> {
   const unique = [...new Set(iris)]
   if (!unique.length) return new Map()
@@ -193,14 +167,10 @@ GROUP BY ?node`)
   return new Map(rows.map(row => [row.node!, row.label!]))
 }
 
-/** Field type of the identifier that holds a work's inventory number (e.g. "1999-0065"). */
 const OBJECT_NUMBER_TYPE = 'https://www.projectcest.be/wiki/Publicatie:Invulboek_objecten/Veld/Waarde_objectnummer'
 const MUSEUM_OBJECT_PAGE = 'https://designmuseumgent.be/nl/object/'
 
-/**
- * The inventory number of each DMG work (e.g. "1433" or "1999-0065"): the key of the museum's object page and
- * of its photos on beeldbank.stad.gent.
- */
+/** Inventory numbers ("1999-0065"): the key of the museum's object page and of its photos. */
 export async function workNumbers(cfg: DmgConfig, log: QueryLog, iris: string[]): Promise<Map<string, string>> {
   const works = [...new Set(iris.filter(isDmgWork))]
   if (!works.length) return new Map()
@@ -216,11 +186,7 @@ GROUP BY ?work`)
   return new Map(rows.map(row => [row.work!, row.n!]))
 }
 
-/**
- * Public web page per DMG work: the museum's object page, found via the inventory number.
- * The stable work IRIs do not dereference (stad.gent answers 404 "no linked data representation"),
- * unlike agent IRIs and the Getty and Wikidata IRIs, which do.
- */
+/** Work IRIs don't dereference (404), so link to the museum's object page instead. */
 export async function workPages(cfg: DmgConfig, log: QueryLog, iris: string[]): Promise<Map<string, string>> {
   const numbers = await workNumbers(cfg, log, iris)
   return new Map([...numbers].map(([work, number]) => [work, MUSEUM_OBJECT_PAGE + encodeURIComponent(number)]))
@@ -231,7 +197,6 @@ export interface WorkHub {
   hop: HopType
 }
 
-/** All hubs of one work (makers, materials, techniques, object types, places). */
 export async function hubsOfWork(cfg: DmgConfig, log: QueryLog, work: string): Promise<WorkHub[]> {
   const rows = await select(cfg, log, `
 SELECT DISTINCT ?hub ?hop WHERE {
@@ -244,7 +209,7 @@ SELECT DISTINCT ?hub ?hop WHERE {
     .map(row => ({ hub: row.hub!, hop: row.hop as HopType }))
 }
 
-/** Wikidata QIDs of DMG agents, from owl:sameAs on their records (graph ldes/personen, §9c). */
+/** From owl:sameAs on the agent records (graph ldes/personen). */
 export async function agentWikidataIds(cfg: DmgConfig, log: QueryLog, agents: string[]): Promise<Map<string, string>> {
   if (!agents.length) return new Map()
   const rows = await select(cfg, log, `
@@ -257,8 +222,6 @@ GROUP BY ?agent`)
   return new Map(rows.map(row => [row.agent!, row.q!]))
 }
 
-// ---------------------------------------------------------------- shortest route (bidirectional BFS, §4)
-
 interface Visit {
   prev: string | null
   hop: HopType | null
@@ -268,7 +231,6 @@ interface Visit {
 interface Side {
   visited: Map<string, Visit>
   frontier: string[]
-  /** Works and hubs alternate: a side expands works → hubs → works → … */
   frontierKind: 'work' | 'hub'
   depth: number
 }
@@ -282,19 +244,13 @@ interface Edge {
 const chunks = <T>(items: T[], size: number): T[][] =>
   Array.from({ length: Math.ceil(items.length / size) }, (_, k) => items.slice(k * size, (k + 1) * size))
 
-/**
- * One BFS step for a chunk of up to 200 frontier nodes: every node they reach, with one way to reach it.
- * Grouped per reached node (MIN of "from hop" keeps the choice stable: the smallest frontier node, then the
- * smallest hop, the same edge the earlier "all edges, ORDER BY ?from ?to ?hop" version kept), so a work that
- * shares five hubs with the frontier costs one row instead of five. Paged as CSV, PAGE_SIZE rows per query.
- */
+/** Every node the frontier reaches, one row each (MIN keeps the chosen edge stable), in ORDER BY pages. */
 async function expand(cfg: DmgConfig, log: QueryLog, frontier: string[], kind: 'work' | 'hub'): Promise<Edge[]> {
   const values = frontier.map(sparqlIri).join(' ')
   const union = kind === 'work' ? hopUnion('?from', '?to') : hopUnion('?to', '?from')
   const rows: SparqlRow[] = []
   for (let offset = 0; offset < NEIGHBOUR_LIMIT; offset += PAGE_SIZE) {
     if (log.queries >= MAX_QUERIES) throw new NoRouteError(`Gave up after ${MAX_QUERIES} queries`)
-    // ORDER BY keeps OFFSET paging stable between queries.
     const page = await select(cfg, log, `
 SELECT ?to (MIN(CONCAT(STR(?from), " ", ?hop)) AS ?via) WHERE {
   GRAPH <${cfg.graph}> {
@@ -317,11 +273,9 @@ LIMIT ${PAGE_SIZE} OFFSET ${offset}`, 'csv')
 }
 
 /**
- * The meet check (implementation note 9): is any neighbour of this frontier already reached by the other side?
- * Asking only for edges into the other side's nodes is a few small queries, where the full expansion of a large
- * frontier is dozens of pages (on the demo pair: 1 query instead of 41). The other side's nodes are tried
- * nearest first, so the first hit is the shortest route; LIMIT 1 keeps the answer tiny.
- * Returns the meeting edge, null when there is none, or undefined when the sets are too big to check this way.
+ * Does this frontier touch the other side? A few small queries instead of dozens of expansion pages.
+ * The other side is tried nearest first, so the first hit is the shortest route.
+ * Returns null when there is no meeting and undefined when the sets are too big to check.
  */
 async function findMeeting(cfg: DmgConfig, log: QueryLog, frontier: string[], kind: 'work' | 'hub', other: Side): Promise<Edge | null | undefined> {
   const targetIsWork = kind === 'hub'
@@ -358,7 +312,6 @@ LIMIT 1`, 'csv')
   return null
 }
 
-/** Walk from a meeting node back to the side's start: [meet, …, start] with the hops between them. */
 function chainToRoot(side: Side, meet: string): { nodes: string[], hops: HopType[] } {
   const nodes = [meet]
   const hops: HopType[] = []
@@ -382,12 +335,10 @@ export async function findDmgRoute(cfg: DmgConfig, from: string, to: string): Pr
   let meet: string | null = null
   while (!meet && sides[0].depth + sides[1].depth < MAX_HOPS) {
     if (!sides[0].frontier.length || !sides[1].frontier.length) break
-    // Expand the smaller frontier: fewer and smaller queries.
     const index = sides[0].frontier.length <= sides[1].frontier.length ? 0 : 1
     const side = sides[index]
     const other = sides[1 - index]!
 
-    // First ask whether this level meets the other side at all (cheap), unless the frontier is that small anyway.
     if (side.frontierKind === 'hub' || side.frontier.length > SMALL_WORK_FRONTIER) {
       const meeting = await findMeeting(cfg, log, side.frontier, side.frontierKind, other)
       if (meeting) {
@@ -395,7 +346,7 @@ export async function findDmgRoute(cfg: DmgConfig, from: string, to: string): Pr
         meet = meeting.to
         break
       }
-      // No meeting: the full expansion is only needed when the search may go one level deeper.
+      // Without a meeting, expanding only helps if there is a level left to search.
       if (meeting === null && side.depth + 1 + other.depth >= MAX_HOPS) break
     }
 
@@ -407,7 +358,7 @@ export async function findDmgRoute(cfg: DmgConfig, from: string, to: string): Pr
         if (side.visited.has(edge.to)) continue
         side.visited.set(edge.to, { prev: edge.from, hop: edge.hop, depth: side.depth + 1 })
         next.push(edge.to)
-        // Finish the whole level before choosing: the first meeting node is not always the shortest.
+        // The first meeting node is not always the shortest, so finish the level first.
         const otherVisit = other.visited.get(edge.to)
         if (otherVisit) {
           const length = side.depth + 1 + otherVisit.depth
