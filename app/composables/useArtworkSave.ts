@@ -9,12 +9,14 @@ export function useArtworkSave(route: Ref<Route | undefined>) {
   const state = ref<ArtworkSaveState>('idle')
   const error = ref('')
   const page = ref('')
+  const id = ref('')
   let canvas: CanvasApi | undefined
 
   watch(route, () => {
     state.value = 'idle'
     error.value = ''
     page.value = ''
+    id.value = ''
   })
 
   function attachCanvas(api: CanvasApi) {
@@ -35,6 +37,7 @@ export function useArtworkSave(route: Ref<Route | undefined>) {
       if (route.value !== saving) return
       state.value = 'saved'
       page.value = `/art/${saved.id}`
+      id.value = saved.id
     }
     catch (err) {
       if (route.value !== saving) return
@@ -43,5 +46,5 @@ export function useArtworkSave(route: Ref<Route | undefined>) {
     }
   }
 
-  return { state, error, page, attachCanvas, save }
+  return { state, error, page, id, attachCanvas, save }
 }

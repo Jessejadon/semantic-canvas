@@ -62,6 +62,13 @@ function openPair(pair: SavedPair) {
         :disabled="route.stats.labelsMissing"
         @save="artwork.save"
       />
+      <ClientOnly>
+        <PodSave
+          v-if="artwork.id.value"
+          :artwork-id="artwork.id.value"
+          auto
+        />
+      </ClientOnly>
     </template>
 
     <SavedPairs

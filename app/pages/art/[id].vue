@@ -65,6 +65,10 @@ useArtworkHead(artwork, jsonld)
       :initial="data!.share"
     />
 
+    <ClientOnly>
+      <PodSave :artwork-id="artwork.id" />
+    </ClientOnly>
+
     <RouteView :route="artwork.route" />
 
     <ArtworkMentions

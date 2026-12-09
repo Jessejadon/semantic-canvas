@@ -8,12 +8,6 @@ const savedOn = computed(() => dutchDate(props.artwork.createdAt))
 
 <template>
   <header class="artwork-header">
-    <IconLink
-      to="/"
-      icon="lucide:arrow-left"
-    >
-      Semantic Canvas
-    </IconLink>
     <h1>{{ props.artwork.title }}</h1>
     <p>
       Opgeslagen op <time :datetime="props.artwork.createdAt">{{ savedOn }}</time>
@@ -24,6 +18,6 @@ const savedOn = computed(() => dutchDate(props.artwork.createdAt))
 </template>
 
 <style scoped>
-h1 { margin: 0.5rem 0 0; font-size: 1.75rem; line-height: 1.25; }
+h1 { margin: 0; font-size: 1.75rem; line-height: 1.25; }
 p { margin: 0.35rem 0 0; color: var(--muted); }
 </style>

@@ -1,7 +1,10 @@
 <template>
-  <main class="page">
-    <slot />
-  </main>
+  <div>
+    <SiteHeader />
+    <main class="page">
+      <slot />
+    </main>
+  </div>
 </template>
 
 <style scoped>
