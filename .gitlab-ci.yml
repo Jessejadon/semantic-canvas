@@ -46,9 +46,15 @@ deploy:
     name: production
     url: https://webtopics.jessejadonlatre.ikdoeict.be
   before_script:
-    - apk add --no-cache openssh-client curl tar gzip
+    - apk add --no-cache openssh-client openssh-keygen curl tar gzip
     - install -m 700 -d ~/.ssh
-    - cp "$SSH_PRIVATE_KEY" ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
-    - cp "$SSH_KNOWN_HOSTS" ~/.ssh/known_hosts
+    # Values pasted on Windows carry \r line endings and may lack the final newline; OpenSSH rejects both.
+    - |
+      tr -d '\r' < "$SSH_PRIVATE_KEY" > ~/.ssh/id_deploy && echo >> ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+      tr -d '\r' < "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+      if ! ssh-keygen -y -f ~/.ssh/id_deploy > /dev/null; then
+        echo "SSH_PRIVATE_KEY is not a private key. Paste the whole plesk-deploy file (not plesk-deploy.pub), from -----BEGIN to -----END." >&2
+        exit 1
+      fi
   script:
     - sh scripts/deploy-plesk.sh
