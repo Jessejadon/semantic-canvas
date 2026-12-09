@@ -5,26 +5,11 @@ import { createArtwork, decodePng, MAX_PNG_BYTES } from '../utils/artworks'
 import { findRouteCached } from '../utils/sparql/cache'
 import { sparqlConfig } from '../utils/sparql/config'
 import { isDmgWork } from '../utils/sparql/dmg'
+import { createRateLimit } from '../utils/rateLimit'
+import { fetchOptions } from '../utils/webmention/fetch'
+import { pingOnCreate } from '../utils/webmention/send'
 
-const RATE_WINDOW_MS = 10 * 60 * 1000
-const RATE_MAX = 10
-/** In memory only: IPs are never stored. */
-const recentSaves = new Map<string, number[]>()
-
-function rateLimited(ip: string): boolean {
-  const now = Date.now()
-  const times = (recentSaves.get(ip) ?? []).filter(t => now - t < RATE_WINDOW_MS)
-  if (times.length >= RATE_MAX) {
-    recentSaves.set(ip, times)
-    return true
-  }
-  times.push(now)
-  recentSaves.set(ip, times)
-  if (recentSaves.size > 1000) {
-    for (const [key, list] of recentSaves) if (list.every(t => now - t >= RATE_WINDOW_MS)) recentSaves.delete(key)
-  }
-  return false
-}
+const rateLimited = createRateLimit(10, 10 * 60 * 1000)
 
 function validPositions(value: unknown, route: Route): NodePosition[] | undefined {
   if (!Array.isArray(value)) return undefined
@@ -64,7 +49,9 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 502, statusMessage: 'De route kon niet opnieuw worden opgehaald. Probeer het opnieuw.' })
   }
 
-  const artwork = createArtwork(route, image, validPositions(body?.positions, route), useRuntimeConfig(event).public.siteUrl)
+  const config = useRuntimeConfig(event)
+  const artwork = createArtwork(route, image, validPositions(body?.positions, route), config.public.siteUrl)
+  if (config.webmention.pingTarget) pingOnCreate(artwork, config.webmention.pingTarget, fetchOptions(config))
   setResponseStatus(event, 201)
   setResponseHeader(event, 'Location', artwork.url)
   return { id: artwork.id, url: artwork.url, imageUrl: artwork.imageUrl }

@@ -1,7 +1,7 @@
 import type { Ref } from 'vue'
 import type { Artwork } from '#shared/types/artwork'
 
-/** Title, link-preview tags and the JSON-LD of an artwork, all in the server-rendered HTML. */
+/** Title, link-preview tags, Webmention endpoint and JSON-LD of an artwork, all in the server-rendered HTML. */
 export function useArtworkHead(artwork: Ref<Artwork>, jsonld: Ref<unknown>) {
   const route = computed(() => artwork.value.route)
   const description = computed(() => `Een semantische route in ${route.value.hops} stappen via ${hopTypesLabel(route.value)}, `
@@ -21,8 +21,12 @@ export function useArtworkHead(artwork: Ref<Artwork>, jsonld: Ref<unknown>) {
     twitterCard: 'summary_large_image',
   })
 
+  const { siteUrl } = useRuntimeConfig().public
   useHead({
-    link: [{ rel: 'canonical', href: () => artwork.value.url }],
+    link: [
+      { rel: 'canonical', href: () => artwork.value.url },
+      { rel: 'webmention', href: `${siteUrl.replace(/\/$/, '')}/webmention` },
+    ],
     script: [{
       type: 'application/ld+json',
       // Escaped so no label can close the script element early.

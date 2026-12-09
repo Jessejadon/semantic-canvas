@@ -24,9 +24,17 @@ export default defineNuxtConfig({
       // Contact details belong in .env, not in code.
       userAgent: 'SemanticCanvas/0.1 (student project)',
     },
+    webmention: {
+      // A page that gets a Webmention from every newly saved artwork, e.g. your blog.
+      pingTarget: '',
+    },
     public: {
       siteUrl: 'http://localhost:3000',
     },
+  },
+  // Webmention discovery also works for clients that only read headers.
+  routeRules: {
+    '/art/**': { headers: { Link: '</webmention>; rel="webmention"' } },
   },
   compatibilityDate: '2025-07-15',
 

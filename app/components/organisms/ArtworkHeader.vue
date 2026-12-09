@@ -3,9 +3,7 @@ import type { Artwork } from '#shared/types/artwork'
 
 const props = defineProps<{ artwork: Artwork }>()
 
-// One time zone on server and client, so hydration sees the same date.
-const savedOn = computed(() => new Date(props.artwork.createdAt)
-  .toLocaleDateString('nl-BE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Brussels' }))
+const savedOn = computed(() => dutchDate(props.artwork.createdAt))
 </script>
 
 <template>

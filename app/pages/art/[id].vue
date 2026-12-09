@@ -1,9 +1,12 @@
 <script setup lang="ts">
 // Server-rendered, so link previews, feed readers and Webmention discovery see everything without JavaScript.
 import type { Artwork } from '#shared/types/artwork'
+import type { Mention, SentMention } from '#shared/types/webmention'
 
 const id = useRoute().params.id as string
-const { data } = await useFetch<{ artwork: Artwork, jsonld: unknown }>(`/api/artworks/${encodeURIComponent(id)}`)
+const { data } = await useFetch<{ artwork: Artwork, jsonld: unknown, mentions: Mention[], sent: SentMention[] }>(
+  `/api/artworks/${encodeURIComponent(id)}`,
+)
 if (!data.value) throw createError({ statusCode: 404, statusMessage: 'Kunstwerk niet gevonden', fatal: true })
 
 const artwork = computed(() => data.value!.artwork)
@@ -51,6 +54,11 @@ useArtworkHead(artwork, jsonld)
     </p>
 
     <RouteView :route="artwork.route" />
+
+    <ArtworkMentions
+      :mentions="data!.mentions"
+      :sent="data!.sent"
+    />
 
     <section v-if="credits.length">
       <h2>Fotocredits</h2>

@@ -19,6 +19,31 @@ const MIGRATIONS: string[] = [
     positions_json TEXT
   );
   CREATE INDEX artworks_created_at ON artworks (created_at DESC);`,
+  `CREATE TABLE webmentions (
+    id INTEGER PRIMARY KEY,
+    artwork_id TEXT NOT NULL REFERENCES artworks (id),
+    source TEXT NOT NULL,
+    target TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'verified', 'rejected', 'deleted')),
+    received_at TEXT NOT NULL,
+    verified_at TEXT,
+    title TEXT,
+    author TEXT,
+    excerpt TEXT,
+    UNIQUE (source, target)
+  );
+  CREATE INDEX webmentions_artwork ON webmentions (artwork_id, status);
+  CREATE TABLE sent_webmentions (
+    id INTEGER PRIMARY KEY,
+    artwork_id TEXT NOT NULL REFERENCES artworks (id),
+    target TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('sending', 'accepted', 'failed', 'no-endpoint')),
+    endpoint TEXT,
+    http_status INTEGER,
+    location TEXT,
+    sent_at TEXT NOT NULL
+  );
+  CREATE INDEX sent_webmentions_artwork ON sent_webmentions (artwork_id);`,
 ]
 
 let db: DatabaseSync | undefined
