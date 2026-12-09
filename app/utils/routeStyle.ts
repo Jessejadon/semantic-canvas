@@ -1,12 +1,5 @@
-import type { DataSource, HopType, NodeKind, Route, RouteStep } from '#shared/types/route'
-
-export const HOP_LABEL: Record<HopType, string> = {
-  maker: 'maker',
-  material: 'materiaal',
-  technique: 'techniek',
-  objectType: 'objecttype',
-  place: 'plaats',
-}
+import type { DataSource, HopType, Route, RouteStep } from '#shared/types/route'
+import { HOP_LABEL, KIND_LABEL } from '#shared/utils/labels'
 
 /** Okabe–Ito colours: distinguishable with the common forms of colour blindness. */
 export const HOP_COLOR: Record<HopType, string> = {
@@ -19,10 +12,6 @@ export const HOP_COLOR: Record<HopType, string> = {
 
 export const WORK_COLOR: Record<DataSource, string> = { dmg: '#5fae94', wikidata: '#6f9cf0' }
 export const MUTED_COLOR = '#9b9c95'
-
-export const KIND_LABEL: Record<NodeKind, string> = { work: 'werk', agent: 'maker', concept: 'begrip', place: 'plaats' }
-export const SOURCE_LABEL: Record<DataSource, string> = { dmg: 'DMG', wikidata: 'Wikidata' }
-export const SOURCE_NAME: Record<DataSource, string> = { dmg: 'Design Museum Gent', wikidata: 'Wikidata' }
 
 /** Matches the server's DEFAULT_WEIGHT, for steps cached before weights existed. */
 export const FALLBACK_WEIGHT = 0.5

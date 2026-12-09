@@ -4,6 +4,12 @@ export default defineNuxtConfig({
   components: [{ path: '~/components', pathPrefix: false }],
   devtools: { enabled: true },
 
+  app: {
+    head: {
+      link: [{ rel: 'alternate', type: 'application/rss+xml', title: 'Semantic Canvas', href: '/feed.xml' }],
+    },
+  },
+
   // Overridable in .env with NUXT_<KEY>.
   runtimeConfig: {
     sparql: {

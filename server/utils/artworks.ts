@@ -1,6 +1,6 @@
 // An artwork: a route snapshot and its composition in SQLite, the canvas as a PNG file beside it.
 import { randomBytes } from 'node:crypto'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { Artwork, ArtworkSummary, NodePosition } from '#shared/types/artwork'
 import type { DataSource, Route } from '#shared/types/route'
@@ -86,12 +86,24 @@ export function getArtwork(id: string, siteUrl: string): Artwork | null {
   return row ? toArtwork(row, siteUrl) : null
 }
 
+export function recentArtworks(siteUrl: string, limit = 20): Artwork[] {
+  const rows = useDb().prepare('SELECT * FROM artworks ORDER BY created_at DESC LIMIT ?')
+    .all(Math.min(Math.max(limit, 1), 100)) as unknown as ArtworkRow[]
+  return rows.map(row => toArtwork(row, siteUrl))
+}
+
 export function listArtworks(siteUrl: string, limit = 20): ArtworkSummary[] {
-  const rows = useDb().prepare('SELECT * FROM artworks ORDER BY created_at DESC LIMIT ?').all(Math.min(Math.max(limit, 1), 100)) as unknown as ArtworkRow[]
-  return rows.map((row) => {
-    const { route, positions: _positions, ...summary } = toArtwork(row, siteUrl)
-    return { ...summary, hops: route.hops }
-  })
+  return recentArtworks(siteUrl, limit).map(({ route, positions: _positions, ...summary }) => ({ ...summary, hops: route.hops }))
+}
+
+export function artworkImageBytes(id: string): number | null {
+  if (!isArtworkId(id)) return null
+  try {
+    return statSync(imageFile(id)).size
+  }
+  catch {
+    return null
+  }
 }
 
 export function readArtworkImage(id: string): Buffer | null {

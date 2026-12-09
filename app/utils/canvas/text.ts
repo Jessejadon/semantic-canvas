@@ -1,7 +1,8 @@
 import type p5 from 'p5'
 import type { Route } from '#shared/types/route'
 import { separationForHops, type ForceSimulation } from '~/utils/forceSimulation'
-import { HOP_COLOR, HOP_LABEL, MUTED_COLOR, nodeColor, nodeTypeLabel, SOURCE_LABEL } from '~/utils/routeStyle'
+import { HOP_LABEL, SOURCE_LABEL } from '#shared/utils/labels'
+import { HOP_COLOR, MUTED_COLOR, nodeColor, nodeTypeLabel } from '~/utils/routeStyle'
 import { radiusOf } from './layout'
 
 export const TEXT_COLOR = '#ecebe6'
