@@ -39,14 +39,16 @@ export interface SendResult {
   endpoint?: string
   httpStatus?: number
   location?: string
+  /** Why it failed: the receiver's answer, or what went wrong before it. */
+  error?: string
 }
 
-export function finishSent(id: number, { status, endpoint, httpStatus, location }: SendResult) {
-  useDb().prepare('UPDATE sent_webmentions SET status = ?, endpoint = ?, http_status = ?, location = ? WHERE id = ?')
-    .run(status, endpoint ?? null, httpStatus ?? null, location ?? null, id)
+export function finishSent(id: number, { status, endpoint, httpStatus, location, error }: SendResult) {
+  useDb().prepare('UPDATE sent_webmentions SET status = ?, endpoint = ?, http_status = ?, location = ?, error = ? WHERE id = ?')
+    .run(status, endpoint ?? null, httpStatus ?? null, location ?? null, error ?? null, id)
 }
 
 export function sentMentions(artworkId: string): SentMention[] {
-  return useDb().prepare(`SELECT target, status, sent_at AS sentAt FROM sent_webmentions
+  return useDb().prepare(`SELECT target, status, sent_at AS sentAt, http_status AS httpStatus, error FROM sent_webmentions
     WHERE artwork_id = ? ORDER BY sent_at`).all(artworkId) as unknown as SentMention[]
 }

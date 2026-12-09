@@ -14,4 +14,6 @@ export interface SentMention {
   target: string
   status: SentStatus
   sentAt: string
+  httpStatus: number | null
+  error: string | null
 }

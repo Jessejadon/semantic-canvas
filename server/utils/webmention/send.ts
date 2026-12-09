@@ -30,23 +30,29 @@ export async function sendWebmention(source: string, target: string, options: Fe
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ source, target }).toString(),
   })
-  await response.body?.cancel()
+  // A refusal usually says why in its body.
+  const reason = response.ok ? '' : (await readText(response)).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300)
+  if (response.ok) await response.body?.cancel()
   const location = response.headers.get('location')
   return {
     status: response.ok ? 'accepted' : 'failed',
     endpoint,
     httpStatus: response.status,
     ...(location ? { location: resolveUrl(location, endpoint) ?? location } : {}),
+    ...(reason ? { error: reason } : {}),
   }
 }
 
 /** Recorded first: the artwork page must link to the target by the time the receiver checks it. */
-export function pingOnCreate(artwork: Artwork, target: string, options: FetchOptions) {
+export function pingOnCreate(artwork: Artwork, configuredTarget: string, options: FetchOptions) {
+  // Receivers compare the target exactly: "https://host" and "https://host/" are different strings to them.
+  const target = resolveUrl(configuredTarget, 'invalid:') ?? configuredTarget
   const id = recordSent(artwork.id, target)
   sendWebmention(artwork.url, target, options)
     .catch((err): SendResult => {
-      console.warn('[webmention] send', target, err instanceof Error ? err.message : err)
-      return { status: 'failed' }
+      const error = err instanceof Error ? err.message : String(err)
+      console.warn('[webmention] send', target, error)
+      return { status: 'failed', error }
     })
     .then((result) => {
       finishSent(id, result)

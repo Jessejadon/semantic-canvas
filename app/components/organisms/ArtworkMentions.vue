@@ -7,6 +7,13 @@ const props = defineProps<{
 }>()
 
 const endpoint = `${useRuntimeConfig().public.siteUrl.replace(/\/$/, '')}/webmention`
+const failed = computed(() => props.sent.filter(item => item.status === 'failed' || item.status === 'no-endpoint'))
+
+function refusal(item: SentMention): string {
+  if (item.status === 'no-endpoint') return `${item.target} heeft geen Webmention-endpoint.`
+  const status = item.httpStatus ? ` (HTTP ${item.httpStatus})` : ''
+  return `De Webmention naar ${item.target} werd niet aanvaard${status}${item.error ? `: ${item.error}` : '.'}`
+}
 </script>
 
 <template>
@@ -34,6 +41,13 @@ const endpoint = `${useRuntimeConfig().public.siteUrl.replace(/\/$/, '')}/webmen
         :key="item.target"
       >{{ i ? ', ' : '' }}<a :href="item.target">{{ item.target }}</a></span>
     </p>
+    <p
+      v-for="item in failed"
+      :key="`failed-${item.target}`"
+      class="sent-failed"
+    >
+      {{ refusal(item) }}
+    </p>
   </section>
 </template>
 
@@ -44,4 +58,5 @@ ul { margin: 0; padding-left: 1.1rem; }
 code { overflow-wrap: anywhere; }
 .sent { margin: 0.75rem 0 0; color: var(--muted); }
 .sent a { color: inherit; overflow-wrap: anywhere; }
+.sent-failed { margin: 0.25rem 0 0; color: var(--muted); font-size: 0.8rem; overflow-wrap: anywhere; }
 </style>

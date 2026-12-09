@@ -58,6 +58,7 @@ const MIGRATIONS: string[] = [
     permalink TEXT
   );
   CREATE INDEX shares_shared_at ON shares (shared_at DESC);`,
+  `ALTER TABLE sent_webmentions ADD COLUMN error TEXT;`,
 ]
 
 let db: DatabaseSync | undefined
