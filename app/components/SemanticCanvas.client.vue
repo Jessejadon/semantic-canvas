@@ -15,10 +15,18 @@
 // as text in a side panel; hovering a row there highlights it on the canvas, and the other way round.
 // Client-only (*.client.vue): p5 needs the browser. Instance mode, removed again on unmount.
 import type p5 from 'p5'
+import type { NodePosition } from '#shared/types/artwork'
 import type { HopType, NodeKind, Route, RouteNode, RouteStep } from '#shared/types/route'
 import type { BundleStyle, GlyphStyle, NoiseField, Point } from '~/utils/routeArt'
 
 const props = defineProps<{ route: Route }>()
+
+/** What the parent can do with the canvas once p5 runs (a ref on a client-only component is unreliable). */
+export interface CanvasApi {
+  /** The current composition: a clean frame as PNG data URL, and every node's position (0–1 of the canvas). */
+  exportArtwork: () => Promise<{ png: string, positions: NodePosition[] }>
+}
+const emit = defineEmits<{ ready: [api: CanvasApi] }>()
 
 const container = ref<HTMLDivElement | null>(null)
 const block = ref<HTMLDivElement | null>(null)
@@ -68,6 +76,8 @@ watch(overlay, (on) => {
   if (!on) simulation?.wake()
 })
 let sketch: p5 | undefined
+/** While true, the next frame is drawn for export: no hover state, the route as caption. */
+let exporting = false
 let resizeObserver: ResizeObserver | undefined
 let disposed = false
 
@@ -604,9 +614,10 @@ function createSketch(p: p5) {
     })
 
     // Hover: a node wins over a connection, so nodes stay easy to point at. A dragged node stays "hovered".
-    const pointedNode = dragging >= 0 ? dragging : mouseOnCanvas() ? nodeAt(p.mouseX, p.mouseY) : -1
+    const pointing = !exporting && mouseOnCanvas()
+    const pointedNode = exporting ? -1 : dragging >= 0 ? dragging : pointing ? nodeAt(p.mouseX, p.mouseY) : -1
     let pointedConnection = -1
-    if (pointedNode < 0 && mouseOnCanvas()) {
+    if (pointedNode < 0 && pointing) {
       connections.forEach((connection, i) => {
         if (distanceToPolyline(p.mouseX, p.mouseY, connection.points) <= connection.halfWidth * 0.8 + 4) pointedConnection = i
       })
@@ -617,13 +628,13 @@ function createSketch(p: p5) {
       : pointedConnection >= 0
         ? { nodes: [], steps: connections[pointedConnection]!.steps }
         : { nodes: [], steps: [] }
-    if (pointed.nodes.join() !== canvasHighlight.value.nodes.join() || pointed.steps.join() !== canvasHighlight.value.steps.join()) {
+    if (!exporting && (pointed.nodes.join() !== canvasHighlight.value.nodes.join() || pointed.steps.join() !== canvasHighlight.value.steps.join())) {
       canvasHighlight.value = pointed
     }
     // Without a mouse on the canvas, a row hovered in the side panel is shown as hovered.
     let hoveredNode = pointedNode
     let hoveredConnection = pointedConnection
-    const fromPanel = panelHighlight.value
+    const fromPanel = exporting ? null : panelHighlight.value
     if (hoveredNode < 0 && hoveredConnection < 0 && fromPanel) {
       if (fromPanel.kind === 'node') hoveredNode = fromPanel.index
       else hoveredConnection = connections.findIndex(connection => connection.steps.includes(fromPanel.index))
@@ -728,7 +739,12 @@ function createSketch(p: p5) {
     p.textAlign(p.LEFT, p.BOTTOM)
     /** The bottom line, shortened so it never runs off a narrow canvas. */
     const footer = (text: string) => p.text(fitText(text, p.width - 24), 12, p.height - 10)
-    if (hoveredNode >= 0) {
+    if (exporting) {
+      // The saved image names its route instead of explaining the controls.
+      p.fill(COLORS.label)
+      footer(nodes.map(node => node.label).join('  →  '))
+    }
+    else if (hoveredNode >= 0) {
       const node = nodes[hoveredNode]!
       p.fill(COLORS.label)
       footer(`${node.label}  ·  ${KIND_LABEL[node.kind]} (${node.source === 'dmg' ? 'DMG' : 'Wikidata'})  ·  klik om te openen`)
@@ -752,10 +768,33 @@ function createSketch(p: p5) {
   }
 }
 
+async function exportArtwork(): Promise<{ png: string, positions: NodePosition[] }> {
+  const canvas = container.value?.querySelector('canvas')
+  if (!sketch || !canvas) throw new Error('The canvas is not ready yet')
+  exporting = true
+  try {
+    // Draw one clean frame right now and capture it before the next regular frame replaces it.
+    await sketch.redraw()
+    const png = canvas.toDataURL('image/png')
+    const sim = simulation!
+    const clamp = (v: number) => Math.min(Math.max(v, 0), 1)
+    const positions = props.route.nodes.map((node, i) => ({
+      id: node.id,
+      x: clamp(sim.nodes[i]!.x / sketch!.width),
+      y: clamp(sim.nodes[i]!.y / sketch!.height),
+    }))
+    return { png, positions }
+  }
+  finally {
+    exporting = false
+  }
+}
+
 onMounted(async () => {
   const { default: P5 } = await import('p5')
   if (disposed || !container.value) return
   sketch = new P5(createSketch, container.value)
+  emit('ready', { exportArtwork })
   // Goal 1: follow the size of the container (window resize, sidebar, rotation), not only window events.
   resizeObserver = new ResizeObserver(() => {
     const { width, height } = canvasSize()

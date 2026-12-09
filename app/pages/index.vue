@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { CanvasApi } from '~/components/SemanticCanvas.client.vue'
 import type { DataSource, PathErrorData, Route, SavedPair, WorkSearchResult } from '#shared/types/route'
 
 useHead({ title: 'Semantic Canvas' })
@@ -41,6 +42,39 @@ function openPair(pair: SavedPair) {
   from.value = { ...pair.from }
   to.value = { ...pair.to }
   findRoute()
+}
+
+// ---- save the canvas as a public artwork
+let canvasApi: CanvasApi | undefined
+function onCanvasReady(api: CanvasApi) {
+  canvasApi = api
+}
+const artworkState = ref<'idle' | 'saving' | 'saved' | 'error'>('idle')
+const artworkError = ref('')
+// A new route is a new composition: it can be saved again.
+watch(result, () => {
+  artworkState.value = 'idle'
+  artworkError.value = ''
+})
+
+async function saveArtwork() {
+  const route = result.value?.route
+  if (!route || !canvasApi || artworkState.value === 'saving') return
+  artworkState.value = 'saving'
+  artworkError.value = ''
+  try {
+    const { png, positions } = await canvasApi.exportArtwork()
+    await $fetch('/api/artworks', {
+      method: 'POST',
+      body: { from: route.nodes[0]!.id, to: route.nodes.at(-1)!.id, source: route.source, png, positions },
+    })
+    if (result.value?.route === route) artworkState.value = 'saved'
+  }
+  catch (err) {
+    if (result.value?.route !== route) return
+    artworkState.value = 'error'
+    artworkError.value = (err as { statusMessage?: string }).statusMessage ?? 'Het kunstwerk kon niet worden opgeslagen.'
+  }
 }
 
 let ticker: ReturnType<typeof setInterval> | undefined
@@ -193,7 +227,30 @@ onBeforeUnmount(() => {
       >
         Sommige Wikidata-labels konden niet geladen worden; je ziet hun Q-nummer. Zoek de route opnieuw om het nog eens te proberen.
       </p>
-      <SemanticCanvas :route="result.route" />
+      <SemanticCanvas
+        :route="result.route"
+        @ready="onCanvasReady"
+      />
+      <div class="artwork-bar">
+        <button
+          type="button"
+          class="save"
+          :disabled="artworkState === 'saving' || artworkState === 'saved' || result.route.stats.labelsMissing"
+          @click="saveArtwork"
+        >
+          <Icon :name="artworkState === 'saved' ? 'lucide:check' : artworkState === 'saving' ? 'lucide:loader' : 'lucide:image-down'" />
+          {{ artworkState === 'saved' ? 'Opgeslagen' : artworkState === 'saving' ? 'Opslaan…' : 'Opslaan als kunstwerk' }}
+        </button>
+        <span
+          v-if="artworkState === 'error'"
+          class="artwork-error"
+          role="alert"
+        >{{ artworkError }}</span>
+        <span
+          v-else
+          class="hint"
+        >Bewaart het canvas zoals je het nu ziet, openbaar en met de route erbij.</span>
+      </div>
     </template>
 
     <!-- Below the canvas: the pairs to try next (folded away while a route is searched or shown), then the route as text
@@ -245,6 +302,10 @@ header p { margin: 0.25rem 0 0; color: var(--muted); }
   background: transparent;
   color: inherit;
 }
+.artwork-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-top: -0.75rem; }
+.artwork-bar .hint { font-size: 0.875rem; }
+.artwork-error { color: var(--error-fg); font-size: 0.875rem; }
+.save:disabled { opacity: 0.7; }
 .hint, .status { margin: 0; color: var(--muted); }
 .status { font-variant-numeric: tabular-nums; }
 .notice { margin: 0; color: var(--warn-fg); font-size: 0.875rem; }
