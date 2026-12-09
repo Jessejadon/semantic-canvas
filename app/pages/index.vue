@@ -51,10 +51,13 @@ function onCanvasReady(api: CanvasApi) {
 }
 const artworkState = ref<'idle' | 'saving' | 'saved' | 'error'>('idle')
 const artworkError = ref('')
+/** The page of the artwork just saved. */
+const artworkPage = ref('')
 // A new route is a new composition: it can be saved again.
 watch(result, () => {
   artworkState.value = 'idle'
   artworkError.value = ''
+  artworkPage.value = ''
 })
 
 async function saveArtwork() {
@@ -64,11 +67,13 @@ async function saveArtwork() {
   artworkError.value = ''
   try {
     const { png, positions } = await canvasApi.exportArtwork()
-    await $fetch('/api/artworks', {
+    const saved = await $fetch('/api/artworks', {
       method: 'POST',
       body: { from: route.nodes[0]!.id, to: route.nodes.at(-1)!.id, source: route.source, png, positions },
     })
-    if (result.value?.route === route) artworkState.value = 'saved'
+    if (result.value?.route !== route) return
+    artworkState.value = 'saved'
+    artworkPage.value = `/art/${saved.id}`
   }
   catch (err) {
     if (result.value?.route !== route) return
@@ -241,8 +246,16 @@ onBeforeUnmount(() => {
           <Icon :name="artworkState === 'saved' ? 'lucide:check' : artworkState === 'saving' ? 'lucide:loader' : 'lucide:image-down'" />
           {{ artworkState === 'saved' ? 'Opgeslagen' : artworkState === 'saving' ? 'Opslaan…' : 'Opslaan als kunstwerk' }}
         </button>
+        <NuxtLink
+          v-if="artworkState === 'saved' && artworkPage"
+          :to="artworkPage"
+          class="artwork-link"
+        >
+          Bekijk kunstwerk
+          <Icon name="lucide:arrow-right" />
+        </NuxtLink>
         <span
-          v-if="artworkState === 'error'"
+          v-else-if="artworkState === 'error'"
           class="artwork-error"
           role="alert"
         >{{ artworkError }}</span>
@@ -304,6 +317,7 @@ header p { margin: 0.25rem 0 0; color: var(--muted); }
 }
 .artwork-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-top: -0.75rem; }
 .artwork-bar .hint { font-size: 0.875rem; }
+.artwork-link { display: inline-flex; align-items: center; gap: 0.3rem; color: var(--accent); font-weight: 600; }
 .artwork-error { color: var(--error-fg); font-size: 0.875rem; }
 .save:disabled { opacity: 0.7; }
 .hint, .status { margin: 0; color: var(--muted); }

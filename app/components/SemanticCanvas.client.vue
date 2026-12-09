@@ -19,7 +19,13 @@ import type { NodePosition } from '#shared/types/artwork'
 import type { HopType, NodeKind, Route, RouteNode, RouteStep } from '#shared/types/route'
 import type { BundleStyle, GlyphStyle, NoiseField, Point } from '~/utils/routeArt'
 
-const props = defineProps<{ route: Route }>()
+const props = withDefaults(defineProps<{
+  route: Route
+  /** A saved composition: every node starts here (0–1 of the canvas) and stays put until someone drags. */
+  positions?: NodePosition[]
+  /** Show the photo credits below the canvas (off where the page lists them itself). */
+  credits?: boolean
+}>(), { positions: undefined, credits: true })
 
 /** What the parent can do with the canvas once p5 runs (a ref on a client-only component is unreliable). */
 export interface CanvasApi {
@@ -73,7 +79,10 @@ const canvasHighlight = shallowRef<{ nodes: number[], steps: number[] }>({ nodes
 /** Goal 5: while on, the simulation is paused and every node is labelled. Read by the p5 draw loop. */
 const overlay = ref(false)
 watch(overlay, (on) => {
-  if (!on) simulation?.wake()
+  if (!on) {
+    holding = false
+    simulation?.wake()
+  }
 })
 let sketch: p5 | undefined
 /** While true, the next frame is drawn for export: no hover state, the route as caption. */
@@ -102,27 +111,8 @@ const COLORS = {
 
 const KIND_LABEL: Record<NodeKind, string> = { work: 'werk', agent: 'maker', concept: 'begrip', place: 'plaats' }
 
-/** Short name of a photo's license, for the credits ("CC0", "CC BY-NC-ND 4.0", "auteursrechtelijk beschermd"). */
-function licenseLabel(license: string): string {
-  if (/publicdomain\/zero/.test(license)) return 'CC0'
-  if (/publicdomain\/mark/.test(license)) return 'publiek domein'
-  const [, code, version] = license.match(/licenses\/([a-z-]+)\/([\d.]+)/) ?? []
-  if (code) return `CC ${code.toUpperCase()} ${version}`
-  if (/rightsstatements\.org\/vocab\/InC/.test(license)) return 'auteursrechtelijk beschermd'
-  return 'licentie'
-}
-
 /** Credit lines for the photos on the canvas: one per work with a photo. */
-const photoCredits = computed(() => props.route.nodes
-  .filter(node => node.image)
-  .map(node => ({
-    id: node.id,
-    work: node.label,
-    page: node.page ?? node.id,
-    license: node.image!.license,
-    // DMG credit lines end in "Licentie: CC0"; the license link after it says the same.
-    credit: node.image!.license ? node.image!.credit?.replace(/;?\s*Licentie:[^;]*$/i, '') : node.image!.credit,
-  })))
+const photoCredits = computed(() => photoCreditsOf(props.route))
 
 /** Largest tilt of the axis between the two works: ~17°, so the works stay well inside the canvas. */
 const MAX_TILT = 0.3
@@ -133,7 +123,7 @@ const MAX_TILT = 0.3
  * them start scattered on both sides of it. Nodes that were already on the canvas (e.g. the two works after
  * toggling DMG / Wikidata) keep their place.
  */
-function buildSimulation(route: Route, width: number, height: number, previous: ForceSimulation | null): ForceSimulation {
+function buildSimulation(route: Route, width: number, height: number, previous: ForceSimulation | null, composition?: NodePosition[]): ForceSimulation {
   // Its own stream from the route seed, so the layout doesn't shift when the bundle styling changes.
   const random = seededRandom(routeSeed(route) ^ 0x5EED)
   const tilt = (random() * 2 - 1) * MAX_TILT
@@ -146,7 +136,10 @@ function buildSimulation(route: Route, width: number, height: number, previous: 
   const normal = { x: -(end.y - start.y) / length, y: (end.x - start.x) / length }
 
   const last = Math.max(route.nodes.length - 1, 1)
-  const kept = new Map(previous?.nodes.map(node => [node.id, node]))
+  // A saved composition wins over the seeded start; otherwise nodes already on the canvas keep their place.
+  const kept = new Map<string, { x: number, y: number }>(composition
+    ? composition.map(position => [position.id, { x: position.x * width, y: position.y * height }])
+    : previous?.nodes.map(node => [node.id, node]))
   simulation.nodes = route.nodes.map((node, i) => {
     const old = kept.get(node.id)
     const along = i / last + (i === 0 || i === last ? 0 : (random() - 0.5) * 0.15)
@@ -160,6 +153,10 @@ function buildSimulation(route: Route, width: number, height: number, previous: 
       pinned: false,
     }
   })
+  if (composition) {
+    simulation.asleep = true
+    return simulation
+  }
   // Without animation (prefers-reduced-motion), show the settled picture straight away.
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     for (let i = 0; i < 2000 && simulation.tick(); i++);
@@ -168,6 +165,8 @@ function buildSimulation(route: Route, width: number, height: number, previous: 
 }
 
 let simulation: ForceSimulation | null = null
+/** True while a saved composition is shown as it was saved: resizing scales it, but the physics stay off. */
+let holding = false
 /** The route the current simulation was built for; a different one rebuilds it on the next frame. */
 let simulatedRoute: Route | null = null
 
@@ -416,6 +415,8 @@ function createSketch(p: p5) {
     if (!simulation || !mouseOnCanvas()) return
     dragging = nodeAt(p.mouseX, p.mouseY)
     if (dragging < 0) return
+    // Touching the composition hands it back to the physics.
+    holding = false
     // A pinned node ignores the forces but still pulls on its neighbours through the springs.
     simulation.nodes[dragging]!.pinned = true
     dragVelocity = { x: 0, y: 0 }
@@ -580,7 +581,10 @@ function createSketch(p: p5) {
   p.draw = () => {
     const { nodes, steps } = props.route
     if (!simulation || simulatedRoute !== props.route) {
-      simulation = buildSimulation(props.route, p.width, p.height, simulation)
+      // The saved composition belongs to its own route only.
+      const composition = props.positions?.length === props.route.nodes.length ? props.positions : undefined
+      simulation = buildSimulation(props.route, p.width, p.height, simulation, composition)
+      holding = !!composition
       simulatedRoute = props.route
       buildBundles(props.route)
       // Seed p5's Perlin noise with the route too, so its threads always sway the same way.
@@ -801,6 +805,7 @@ onMounted(async () => {
     if (sketch && (sketch.width !== width || sketch.height !== height)) {
       sketch.resizeCanvas(width, height)
       simulation?.resize(width, height)
+      if (holding && simulation) simulation.asleep = true
     }
   })
   resizeObserver.observe(container.value)
@@ -927,7 +932,7 @@ onBeforeUnmount(() => {
 
     <div class="toolbar">
       <details
-        v-if="photoCredits.length && !expanded"
+        v-if="props.credits && photoCredits.length && !expanded"
         class="credits"
       >
         <summary>

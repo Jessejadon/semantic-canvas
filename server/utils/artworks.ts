@@ -6,6 +6,7 @@ import { resolve } from 'node:path'
 import type { Artwork, ArtworkSummary, NodePosition } from '#shared/types/artwork'
 import type { DataSource, Route } from '#shared/types/route'
 import { DATA_DIR, useDb } from './db'
+import { routeToJsonLd } from './sparql/jsonld'
 
 const IMAGE_DIR = resolve(DATA_DIR, 'artworks')
 /** The first 8 bytes of every PNG file. */
@@ -110,3 +111,33 @@ export function readArtworkImage(id: string): Buffer | null {
     return null
   }
 }
+
+/**
+ * The artwork as JSON-LD: a schema.org VisualArtwork (the canvas PNG) whose subject is the semantic route it shows.
+ * Embedded in the artwork page and, later, stored in Solid and attached to the ActivityPub Note.
+ */
+export function artworkToJsonLd(artwork: Artwork, siteUrl: string) {
+  const { '@context': context, ...route } = routeToJsonLd(artwork.route, siteUrl)
+  return {
+    '@context': {
+      ...context,
+      name: 'schema:name',
+      url: { '@id': 'schema:url', '@type': '@id' },
+      dateCreated: { '@id': 'schema:dateCreated', '@type': 'xsd:dateTime' },
+      about: { '@id': 'schema:about' },
+      composition: { '@id': 'composition', '@container': '@list' },
+    },
+    '@id': artwork.url,
+    '@type': 'schema:VisualArtwork',
+    'name': artwork.title,
+    'url': artwork.url,
+    'dateCreated': artwork.createdAt,
+    'image': { '@id': artwork.imageUrl, '@type': 'schema:ImageObject' },
+    'about': route,
+    ...(artwork.positions
+      ? { composition: artwork.positions.map(({ id, x, y }) => ({ node: { '@id': id }, x, y })) }
+      : {}),
+  }
+}
+
+export type ArtworkJsonLd = ReturnType<typeof artworkToJsonLd>
