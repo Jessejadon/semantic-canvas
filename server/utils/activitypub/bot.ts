@@ -1,5 +1,7 @@
 // The bot actor (@bot@<domain>): its URLs, key and the context every ActivityPub request needs.
 import { createPrivateKey, createPublicKey, type KeyObject } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import type { H3Event } from 'h3'
 import { fetchOptions, type FetchOptions } from '../safeFetch'
 
@@ -37,10 +39,23 @@ interface BotKeys {
 }
 
 let cachedKeys: { pem: string, keys: BotKeys } | undefined
+let cachedFile: { path: string, pem: string } | undefined
+
+/** A file for hosting panels that cap variables at 255 characters (Plesk); the key itself is ~1.7 kB. */
+function privateKeyPem({ privateKey, privateKeyFile }: { privateKey: string, privateKeyFile: string }): string {
+  if (privateKey || !privateKeyFile) return privateKey
+  if (cachedFile?.path !== privateKeyFile) cachedFile = { path: privateKeyFile, pem: readFileSync(resolve(privateKeyFile), 'utf8') }
+  return cachedFile.pem
+}
 
 /** .env files and hosting panels often keep the PEM on one line with literal \n. */
 function botKeys(pem: string): BotKeys {
-  if (!pem) throw createError({ statusCode: 503, statusMessage: 'ActivityPub is not configured: NUXT_ACTIVITYPUB_PRIVATE_KEY is missing' })
+  if (!pem) {
+    throw createError({
+      statusCode: 503,
+      statusMessage: 'ActivityPub is not configured: set NUXT_ACTIVITYPUB_PRIVATE_KEY or NUXT_ACTIVITYPUB_PRIVATE_KEY_FILE',
+    })
+  }
   if (cachedKeys?.pem === pem) return cachedKeys.keys
   const privateKey = createPrivateKey(pem.replaceAll(String.raw`\n`, '\n'))
   const publicKeyPem = createPublicKey(privateKey).export({ type: 'spki', format: 'pem' }).toString()
@@ -57,7 +72,7 @@ export interface ApContext {
 
 export function apContext(event: H3Event): ApContext {
   const config = useRuntimeConfig(event)
-  const keys = botKeys(config.activitypub.privateKey)
+  const keys = botKeys(privateKeyPem(config.activitypub))
   return { bot: botOf(config.public.siteUrl), ...keys, fetch: fetchOptions(config) }
 }
 

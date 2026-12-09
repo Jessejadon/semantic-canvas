@@ -15,6 +15,8 @@ export default defineNuxtConfig({
     activitypub: {
       // PEM from `pnpm ap:keygen`. Secret: only ever in .env.
       privateKey: '',
+      // Or a path to the PEM (relative to the app root), for hosts that cap variables at 255 characters.
+      privateKeyFile: '',
       // The Fediverse account every shared artwork is delivered to and mentions, e.g. @you@mastodon.social.
       targetAccount: '',
     },

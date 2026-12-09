@@ -23,5 +23,8 @@ logs
 .env.*
 !.env.example
 
+# Keys (the ActivityPub bot's PEM)
+*.pem
+
 # AI agent instructions
 CLAUDE.md
