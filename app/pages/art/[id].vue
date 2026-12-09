@@ -72,6 +72,7 @@ useArtworkHead(artwork, jsonld)
     <RouteView :route="artwork.route" />
 
     <ArtworkMentions
+      :target="artwork.url"
       :mentions="data!.mentions"
       :sent="data!.sent"
     />

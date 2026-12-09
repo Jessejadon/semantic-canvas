@@ -2,18 +2,15 @@
 import type { Mention, SentMention } from '#shared/types/webmention'
 
 const props = defineProps<{
+  /** The artwork page: the target others link to. */
+  target: string
   mentions: Mention[]
   sent: SentMention[]
 }>()
 
 const endpoint = `${useRuntimeConfig().public.siteUrl.replace(/\/$/, '')}/webmention`
-const failed = computed(() => props.sent.filter(item => item.status === 'failed' || item.status === 'no-endpoint'))
-
-function refusal(item: SentMention): string {
-  if (item.status === 'no-endpoint') return `${item.target} heeft geen Webmention-endpoint.`
-  const status = item.httpStatus ? ` (HTTP ${item.httpStatus})` : ''
-  return `De Webmention naar ${item.target} werd niet aanvaard${status}${item.error ? `: ${item.error}` : '.'}`
-}
+/** A refused ping isn't a share; its reason stays in the API. */
+const shared = computed(() => props.sent.filter(item => item.status === 'sending' || item.status === 'accepted'))
 </script>
 
 <template>
@@ -27,27 +24,25 @@ function refusal(item: SentMention): string {
       />
     </ul>
     <HintText v-else>
-      Nog nergens genoemd. Link naar deze pagina en stuur een Webmention naar <code>{{ endpoint }}</code>.
+      Nog nergens genoemd. Link naar deze pagina en stuur een Webmention naar <code>{{ endpoint }}</code>, of gebruik het formulier hieronder.
     </HintText>
 
     <!-- The receiver checks this link before it accepts the Webmention sent on save. -->
     <p
-      v-if="props.sent.length"
+      v-if="shared.length"
       class="sent"
     >
       Ook gedeeld op
       <span
-        v-for="(item, i) in props.sent"
+        v-for="(item, i) in shared"
         :key="item.target"
       >{{ i ? ', ' : '' }}<a :href="item.target">{{ item.target }}</a></span>
     </p>
-    <p
-      v-for="item in failed"
-      :key="`failed-${item.target}`"
-      class="sent-failed"
-    >
-      {{ refusal(item) }}
-    </p>
+
+    <!-- Needs JavaScript; without it the endpoint above still works. -->
+    <ClientOnly>
+      <MentionForm :target="props.target" />
+    </ClientOnly>
   </section>
 </template>
 
@@ -58,5 +53,4 @@ ul { margin: 0; padding-left: 1.1rem; }
 code { overflow-wrap: anywhere; }
 .sent { margin: 0.75rem 0 0; color: var(--muted); }
 .sent a { color: inherit; overflow-wrap: anywhere; }
-.sent-failed { margin: 0.25rem 0 0; color: var(--muted); font-size: 0.8rem; overflow-wrap: anywhere; }
 </style>
