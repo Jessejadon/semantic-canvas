@@ -4,7 +4,7 @@ import type { SavedPair } from '#shared/types/route'
 const props = defineProps<{ open?: boolean }>()
 const emit = defineEmits<{ open: [pair: SavedPair] }>()
 
-const { pairs, loaded, remove } = useSavedPairs()
+const { pairs, where, error, loaded, remove } = useSavedPairs()
 </script>
 
 <template>
@@ -20,7 +20,7 @@ const { pairs, loaded, remove } = useSavedPairs()
       </AppPill>
     </template>
 
-    <!-- Rendered only once localStorage is read, so the empty hint never flashes. -->
+    <!-- Rendered only once the list is read (browser or Pod), so the empty hint never flashes. -->
     <template v-if="loaded">
       <HintText v-if="!pairs.length">
         Nog niets bewaard. Kies twee werken en klik op ‘Bewaar verbinding’.
@@ -34,10 +34,23 @@ const { pairs, loaded, remove } = useSavedPairs()
           @remove="remove(pair as SavedPair)"
         />
       </ul>
+      <HintText
+        v-if="error"
+        error
+      >
+        {{ error }}
+      </HintText>
+      <HintText v-else-if="where === 'pod'">
+        Bewaard in een privémap van je Solid Pod.
+      </HintText>
+      <HintText v-else>
+        Bewaard in deze browser. Log in met Solid om ze in je Pod te bewaren.
+      </HintText>
     </template>
   </FoldSection>
 </template>
 
 <style scoped>
+ul + .hint { margin-top: 0.5rem; }
 ul { display: flex; flex-direction: column; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
 </style>
