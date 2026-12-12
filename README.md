@@ -2,7 +2,8 @@
 
 Semantic Canvas finds the semantic route between two works of art from [Design Museum Gent](https://www.designmuseumgent.be) (DMG) and turns it into an interactive p5.js artwork. Routes come from DMG's Linked Open Data, or pass through Wikidata, both queried with SPARQL. A saved artwork gets its own page and can be shared in several decentralised ways: the Solid Pod of the person who made it, the Fediverse (ActivityPub), an RSS feed and Webmention.
 
-**Live:** https://webtopics.jessejadonlatre.ikdoeict.be
+**Live:** https://webtopics.jessejadonlatre.ikdoeict.be  
+**Source:** https://github.com/Jessejadon/semantic-canvas (public mirror of the GitLab repository that deploys)  
 Web Topics course project. The goals come from the project proposal (`WT_Projectvoorstel_final.pdf`).
 
 ## Trying it
