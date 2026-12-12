@@ -6,7 +6,7 @@ useHead({ title: 'Mijn Galerij · Semantic Canvas' })
   <div class="stack">
     <header>
       <h1>Mijn Galerij</h1>
-      <p>De kunstwerken die je in je eigen Solid Pod bewaarde, rechtstreeks uit je Pod gelezen.</p>
+      <p>Kunstwerken uit je eigen Solid Pod.</p>
     </header>
     <!-- Everything here comes from the user's Pod, which only the browser can reach. -->
     <ClientOnly>

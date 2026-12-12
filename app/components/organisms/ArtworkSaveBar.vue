@@ -46,9 +46,6 @@ const ICON: Record<ArtworkSaveState, string> = {
     >
       {{ props.error }}
     </HintText>
-    <HintText v-else>
-      Bewaart het canvas zoals je het nu ziet, openbaar en met de route erbij.
-    </HintText>
   </div>
 </template>
 

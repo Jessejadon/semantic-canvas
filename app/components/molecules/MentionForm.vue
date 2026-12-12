@@ -11,16 +11,12 @@ const source = ref('')
     @submit.prevent="send(source)"
   >
     <label for="mention-source">Reageer via Webmention</label>
-    <HintText>
-      Schreef je erover op je eigen site? Link naar deze pagina en geef hier het adres van je bericht.
-      Na een controle verschijnt het hierboven.
-    </HintText>
     <div class="row">
       <input
         id="mention-source"
         v-model="source"
         type="url"
-        placeholder="https://jouw-site.be/bericht"
+        placeholder="Adres van je bericht dat hiernaar linkt"
         required
       >
       <AppButton
@@ -33,7 +29,7 @@ const source = ref('')
       </AppButton>
     </div>
     <HintText v-if="state === 'accepted'">
-      Ontvangen. Je pagina wordt gecontroleerd; als de link klopt, verschijnt je reactie zo meteen.
+      Ontvangen; je reactie verschijnt na de controle.
     </HintText>
     <HintText
       v-else-if="state === 'error'"

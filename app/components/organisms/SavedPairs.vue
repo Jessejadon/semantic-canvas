@@ -23,7 +23,7 @@ const { pairs, where, error, loaded, remove } = useSavedPairs()
     <!-- Rendered only once the list is read (browser or Pod), so the empty hint never flashes. -->
     <template v-if="loaded">
       <HintText v-if="!pairs.length">
-        Nog niets bewaard. Kies twee werken en klik op ‘Bewaar verbinding’.
+        Nog niets bewaard.
       </HintText>
       <ul v-else>
         <SavedPairItem
@@ -40,11 +40,8 @@ const { pairs, where, error, loaded, remove } = useSavedPairs()
       >
         {{ error }}
       </HintText>
-      <HintText v-else-if="where === 'pod'">
-        Bewaard in een privémap van je Solid Pod.
-      </HintText>
-      <HintText v-else>
-        Bewaard in deze browser. Log in met Solid om ze in je Pod te bewaren.
+      <HintText v-else-if="pairs.length">
+        {{ where === 'pod' ? 'In een privémap van je Pod.' : 'In deze browser.' }}
       </HintText>
     </template>
   </FoldSection>

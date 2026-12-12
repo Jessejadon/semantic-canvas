@@ -8,7 +8,6 @@ const props = defineProps<{
   sent: SentMention[]
 }>()
 
-const endpoint = `${useRuntimeConfig().public.siteUrl.replace(/\/$/, '')}/webmention`
 /** A refused ping isn't a share; its reason stays in the API. */
 const shared = computed(() => props.sent.filter(item => item.status === 'sending' || item.status === 'accepted'))
 </script>
@@ -24,7 +23,7 @@ const shared = computed(() => props.sent.filter(item => item.status === 'sending
       />
     </ul>
     <HintText v-else>
-      Nog nergens genoemd. Link naar deze pagina en stuur een Webmention naar <code>{{ endpoint }}</code>, of gebruik het formulier hieronder.
+      Nog geen reacties.
     </HintText>
 
     <!-- The receiver checks this link before it accepts the Webmention sent on save. -->
@@ -43,7 +42,7 @@ const shared = computed(() => props.sent.filter(item => item.status === 'sending
       >{{ item.target }}</a></span>
     </p>
 
-    <!-- Needs JavaScript; without it the endpoint above still works. -->
+    <!-- Needs JavaScript; without it the endpoint in the page head still works. -->
     <ClientOnly>
       <MentionForm :target="props.target" />
     </ClientOnly>
@@ -54,7 +53,6 @@ const shared = computed(() => props.sent.filter(item => item.status === 'sending
 h2 { margin: 0 0 0.5rem; font-size: 1rem; }
 .mentions { font-size: 0.875rem; }
 ul { margin: 0; padding-left: 1.1rem; }
-code { overflow-wrap: anywhere; }
 .sent { margin: 0.75rem 0 0; color: var(--muted); }
 .sent a { color: inherit; overflow-wrap: anywhere; }
 </style>

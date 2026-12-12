@@ -15,23 +15,21 @@ watch([loggedIn, () => props.artworkId], ([isIn]) => {
 </script>
 
 <template>
+  <!-- Logged out: nothing, the login is in the header. -->
   <div
-    v-if="solid.status !== 'pending'"
+    v-if="loggedIn"
     class="pod-save"
   >
-    <HintText v-if="!loggedIn">
-      Log in met Solid om {{ props.auto ? 'je kunstwerken ook' : 'dit kunstwerk' }} in je eigen Pod te bewaren.
-    </HintText>
-    <template v-else-if="pod.state.value === 'saved'">
+    <template v-if="pod.state.value === 'saved'">
       <HintText>
-        <Icon name="lucide:check" /> Bewaard in je Pod, openbaar leesbaar.
+        <Icon name="lucide:check" /> In je Pod
       </HintText>
       <IconLink
         :to="pod.fileUrl.value"
         icon="lucide:file-json"
         external
       >
-        JSON-LD in je Pod
+        JSON-LD
       </IconLink>
       <IconLink
         to="/galerij"
@@ -61,5 +59,5 @@ watch([loggedIn, () => props.artworkId], ([isIn]) => {
 </template>
 
 <style scoped>
-.pod-save { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.25rem; }
+.pod-save { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
 </style>
