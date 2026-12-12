@@ -17,7 +17,7 @@ export default defineNuxtConfig({
       privateKey: '',
       // Or a path to the PEM (relative to the app root), for hosts that cap variables at 255 characters.
       privateKeyFile: '',
-      // The Fediverse account every shared artwork is delivered to and mentions, e.g. @you@mastodon.social.
+      // The Fediverse account every shared artwork is delivered to (not mentioned), e.g. @you@mastodon.social.
       targetAccount: '',
     },
     fetch: {
