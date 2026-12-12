@@ -72,3 +72,9 @@ GitLab CI (`.gitlab-ci.yml`) runs lint, typecheck and build on every push. A pus
 - **DMG endpoint:** `stad.gent/sparql` sometimes cuts off responses. Queries are kept small and retried, but a search can occasionally fail.
 - **Wikidata coverage:** works without a maker or concept mapped to Wikidata get a "geen Wikidata-koppeling" message instead of a route.
 - **Saved artworks can't be changed or deleted:** copies of them live in RSS, on the Fediverse and in Pods. **Maak een variant** starts a new artwork from an existing one.
+
+## License
+
+The code is released under the [MIT License](LICENSE).
+
+That covers the code only. The museum photos shown on the canvas and in the saved PNGs come from Design Museum Gent and Wikimedia Commons and keep their own licenses (CC0, but some CC BY-NC-ND or in copyright); each artwork page lists them under **Fotocredits**. The DMG and Wikidata data keep the terms of their publishers.
