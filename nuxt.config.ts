@@ -6,7 +6,13 @@ export default defineNuxtConfig({
 
   app: {
     head: {
-      link: [{ rel: 'alternate', type: 'application/rss+xml', title: 'Semantic Canvas', href: '/feed.xml' }],
+      link: [
+        { rel: 'alternate', type: 'application/rss+xml', title: 'Semantic Canvas', href: '/feed.xml' },
+        // The .ico is for browsers and feed readers that can't use the SVG.
+        { rel: 'icon', href: '/favicon.ico', sizes: '48x48' },
+        { rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' },
+        { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' },
+      ],
     },
   },
 
