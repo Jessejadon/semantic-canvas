@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // Server-rendered, so link previews, feed readers and Webmention discovery see everything without JavaScript.
+// The page is an h-entry (microformats), so Webmention receivers find its title, author, date and image.
 import type { ArtworkShare } from '#shared/types/activitypub'
 import type { Artwork } from '#shared/types/artwork'
 import type { Mention, SentMention } from '#shared/types/webmention'
@@ -24,7 +25,7 @@ useArtworkHead(artwork, jsonld)
 </script>
 
 <template>
-  <div class="stack">
+  <div class="stack h-entry">
     <ArtworkHeader :artwork="artwork" />
 
     <ClientOnly>
@@ -35,7 +36,7 @@ useArtworkHead(artwork, jsonld)
       />
       <template #fallback>
         <img
-          class="still"
+          class="still u-photo"
           :src="artwork.imageUrl"
           :alt="artworkAlt(artwork)"
         >
