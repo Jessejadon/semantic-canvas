@@ -1,6 +1,6 @@
 // An artwork: a route snapshot and its composition in SQLite, the canvas as a PNG file beside it.
 import { randomBytes } from 'node:crypto'
-import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { Artwork, ArtworkSummary, NodePosition } from '#shared/types/artwork'
 import type { DataSource, Route } from '#shared/types/route'
@@ -94,16 +94,6 @@ export function recentArtworks(siteUrl: string, limit = 20): Artwork[] {
 
 export function listArtworks(siteUrl: string, limit = 20): ArtworkSummary[] {
   return recentArtworks(siteUrl, limit).map(({ route, positions: _positions, ...summary }) => ({ ...summary, hops: route.hops }))
-}
-
-export function artworkImageBytes(id: string): number | null {
-  if (!isArtworkId(id)) return null
-  try {
-    return statSync(imageFile(id)).size
-  }
-  catch {
-    return null
-  }
 }
 
 export function readArtworkImage(id: string): Buffer | null {
