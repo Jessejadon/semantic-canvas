@@ -32,11 +32,15 @@ const shared = computed(() => props.sent.filter(item => item.status === 'sending
       v-if="shared.length"
       class="sent"
     >
+      <!-- u-mention-of: on an h-entry, webmention.io only counts links that are part of the microformats. -->
       Ook gedeeld op
       <span
         v-for="(item, i) in shared"
         :key="item.target"
-      >{{ i ? ', ' : '' }}<a :href="item.target">{{ item.target }}</a></span>
+      >{{ i ? ', ' : '' }}<a
+        class="u-mention-of"
+        :href="item.target"
+      >{{ item.target }}</a></span>
     </p>
 
     <!-- Needs JavaScript; without it the endpoint above still works. -->
