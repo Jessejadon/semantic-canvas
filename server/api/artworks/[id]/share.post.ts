@@ -1,7 +1,9 @@
 import type { ArtworkShare } from '#shared/types/activitypub'
 import { getArtwork } from '../../../utils/artworks'
 import { apContext } from '../../../utils/activitypub/bot'
+import { resolveAccount, type RemoteActor } from '../../../utils/activitypub/remote'
 import { shareArtwork } from '../../../utils/activitypub/share'
+import { getShare } from '../../../utils/activitypub/store'
 import { createRateLimit } from '../../../utils/rateLimit'
 
 const rateLimited = createRateLimit(5, 10 * 60 * 1000)
@@ -14,9 +16,19 @@ export default defineEventHandler(async (event): Promise<ArtworkShare> => {
     throw createError({ statusCode: 429, statusMessage: 'Te veel deelpogingen na elkaar. Probeer het over enkele minuten opnieuw.' })
   }
 
+  const ctx = apContext(event)
+  const body = await readBody<{ mention?: unknown }>(event).catch(() => null)
+  const account = typeof body?.mention === 'string' ? body.mention.trim().slice(0, 300) : ''
+  // A mention only matters for a new post: an existing Note is never changed.
+  let mention: RemoteActor | null = null
+  if (account && !getShare(artwork.id)) {
+    mention = await resolveAccount(account, ctx).catch(() => null)
+    if (!mention) throw createError({ statusCode: 400, statusMessage: `${account} werd niet gevonden. Gebruik de vorm @naam@server.` })
+  }
+
   let share: ArtworkShare
   try {
-    share = await shareArtwork(artwork, apContext(event), config.activitypub.targetAccount, config.public.siteUrl)
+    share = await shareArtwork(artwork, ctx, config.activitypub.targetAccount, config.public.siteUrl, mention)
   }
   catch (err) {
     console.error('[activitypub] share', err)
