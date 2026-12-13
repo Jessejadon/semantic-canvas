@@ -34,7 +34,10 @@ async function copy() {
       >
         {{ copied ? 'Gekopieerd' : 'Kopieer' }}
       </AppButton>
-      <pre><code>{{ text }}</code></pre>
+      <pre
+        tabindex="0"
+        aria-label="JSON-LD van de route"
+      ><code>{{ text }}</code></pre>
     </div>
   </section>
 </template>

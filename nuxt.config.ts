@@ -6,6 +6,7 @@ export default defineNuxtConfig({
 
   app: {
     head: {
+      htmlAttrs: { lang: 'nl' },
       link: [
         { rel: 'alternate', type: 'application/rss+xml', title: 'Semantic Canvas', href: '/feed.xml' },
         // The .ico is for browsers and feed readers that can't use the SVG.
