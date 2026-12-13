@@ -150,14 +150,15 @@ export function createRouteSketch(ctx: SketchContext) {
       p.cursor(dragging >= 0 ? 'grabbing' : hover.pointed ? 'grab' : p.ARROW)
       if (hover.node >= 0) {
         const node = route.nodes[hover.node]!
-        const action = hover.keyed ? 'pijltjes om te verplaatsen, Enter om te openen, Esc om los te laten' : 'klik om te openen'
-        drawFooter(p, `${node.label}  ·  ${KIND_LABEL[node.kind]} (${SOURCE_LABEL[node.source]})  ·  ${action}`, TEXT_COLOR)
+        const action = hover.keyed ? 'pijltjes: verplaatsen · Enter: openen · Esc: loslaten' : 'klik om te openen'
+        drawFooter(p, node.label, TEXT_COLOR, `  ·  ${KIND_LABEL[node.kind]} (${SOURCE_LABEL[node.source]})  ·  ${action}`)
       }
       else if (hover.connection >= 0) {
         const connection = connections[hover.connection]!
         const step = route.steps[connection.steps[0]!]!
-        const via = connection.hub === null ? '' : `via ${route.nodes[connection.hub]!.label}  ·  `
-        drawFooter(p, `${via}${HOP_LABEL[step.hop]}  ·  gewicht ${stepWeight(step).toFixed(2)}  ·  ${sharedByLabel(step.hubWorks)}`, TEXT_COLOR)
+        const details = `${HOP_LABEL[step.hop]}  ·  gewicht ${stepWeight(step).toFixed(2)}  ·  ${sharedByLabel(step.hubWorks)}`
+        if (connection.hub === null) drawFooter(p, details, TEXT_COLOR)
+        else drawFooter(p, `via ${route.nodes[connection.hub]!.label}`, TEXT_COLOR, `  ·  ${details}`)
       }
       else {
         const focused = document.activeElement === (p.drawingContext.canvas as HTMLCanvasElement).parentElement

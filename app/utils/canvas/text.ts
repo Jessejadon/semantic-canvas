@@ -49,13 +49,16 @@ export function drawPhysicsInfo(p: p5, sim: ForceSimulation) {
   p.text(`zwaartekracht ${sim.gravity.toFixed(4)} · afstand werken ${Math.round(separationForHops(hops) * 100)}%`, p.width - 12, 26)
 }
 
-export function drawFooter(p: p5, text: string, color: string) {
+/** `text` is shortened to fit; `keep` (the controls) stays whole, so a long title can't push them off. */
+export function drawFooter(p: p5, text: string, color: string, keep = '') {
   p.noStroke()
   p.fill(color)
   p.textSize(13)
   p.textStyle(p.NORMAL)
   p.textAlign(p.LEFT, p.BOTTOM)
-  p.text(fitText(p, text, p.width - 24), 12, p.height - 10)
+  const room = p.width - 24 - p.textWidth(keep)
+  const line = room > 60 ? fitText(p, text, room) + keep : fitText(p, text + keep, p.width - 24)
+  p.text(line, 12, p.height - 10)
 }
 
 /** A card per node, on the first side of it that covers nothing else (or else the side that covers least). */
