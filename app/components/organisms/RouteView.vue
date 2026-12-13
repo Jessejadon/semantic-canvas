@@ -56,12 +56,12 @@ const usedFallback = computed(() =>
         <li
           v-if="props.route.steps[i]"
           class="step"
-          aria-hidden="true"
         >
           <Icon
             name="lucide:arrow-down"
             :style="{ color: HOP_COLOR[props.route.steps[i]!.hop] }"
           />
+          <span class="visually-hidden">verbonden via</span>
           {{ HOP_LABEL[props.route.steps[i]!.hop] }}
           <span
             v-if="props.route.steps[i]!.weight !== undefined"

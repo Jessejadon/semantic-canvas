@@ -12,6 +12,16 @@ const loggedIn = computed(() => solid.value.status === 'loggedIn')
 watch([loggedIn, () => props.artworkId], ([isIn]) => {
   if (props.auto && isIn) pod.save(props.artworkId)
 }, { immediate: true })
+
+// The button is swapped out while saving: after a click, bring focus back to the outcome.
+const result = ref<{ $el: HTMLElement } | null>(null)
+const retry = ref<{ $el: HTMLElement } | null>(null)
+async function saveNow() {
+  await pod.save(props.artworkId)
+  await nextTick()
+  if (pod.state.value === 'saved') result.value?.$el.focus()
+  else retry.value?.$el.focus()
+}
 </script>
 
 <template>
@@ -21,7 +31,10 @@ watch([loggedIn, () => props.artworkId], ([isIn]) => {
     class="pod-save"
   >
     <template v-if="pod.state.value === 'saved'">
-      <HintText>
+      <HintText
+        ref="result"
+        tabindex="-1"
+      >
         <Icon name="lucide:check" /> In je Pod
       </HintText>
       <IconLink
@@ -43,8 +56,9 @@ watch([loggedIn, () => props.artworkId], ([isIn]) => {
     </HintText>
     <template v-else>
       <AppButton
+        ref="retry"
         icon="lucide:hard-drive-upload"
-        @click="pod.save(props.artworkId)"
+        @click="saveNow"
       >
         {{ pod.state.value === 'error' ? 'Opnieuw proberen' : 'Bewaar in mijn Pod' }}
       </AppButton>

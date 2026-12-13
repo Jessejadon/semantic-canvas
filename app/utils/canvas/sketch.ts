@@ -23,6 +23,8 @@ export interface SketchContext {
   size: () => { width: number, height: number }
   overlay: Ref<boolean>
   holding: Ref<boolean>
+  /** The node picked with the keyboard, -1 for none. */
+  selected: Ref<number>
   panelHighlight: Ref<PanelHighlight>
   canvasHighlight: ShallowRef<CanvasHighlight>
 }
@@ -39,6 +41,8 @@ interface Hover {
   connection: number
   /** The node under the mouse itself, not one highlighted from the side panel. */
   pointed: boolean
+  /** The node is the keyboard selection. */
+  keyed: boolean
 }
 
 export function createRouteSketch(ctx: SketchContext) {
@@ -81,11 +85,18 @@ export function createRouteSketch(ctx: SketchContext) {
       painter.loadPhotos(route)
       trails?.clear()
       dragging = -1
+      ctx.selected.value = -1
       builtFor = route
     }
 
     function hoverOf(connections: DrawnConnection[]): Hover {
-      if (scene.exporting) return { node: -1, connection: -1, pointed: false }
+      if (scene.exporting) return { node: -1, connection: -1, pointed: false, keyed: false }
+      const keyed = ctx.selected.value
+      if (keyed >= 0 && dragging < 0) {
+        const current = ctx.canvasHighlight.value
+        if (current.nodes.join() !== String(keyed) || current.steps.length) ctx.canvasHighlight.value = { nodes: [keyed], steps: [] }
+        return { node: keyed, connection: -1, pointed: false, keyed: true }
+      }
       const pointing = mouseOnCanvas()
       const node = dragging >= 0 ? dragging : pointing ? nodeAt(p.mouseX, p.mouseY) : -1
       let connection = -1
@@ -103,10 +114,10 @@ export function createRouteSketch(ctx: SketchContext) {
       }
 
       const fromPanel = ctx.panelHighlight.value
-      if (node >= 0 || connection >= 0 || !fromPanel) return { node, connection, pointed: node >= 0 }
+      if (node >= 0 || connection >= 0 || !fromPanel) return { node, connection, pointed: node >= 0, keyed: false }
       return fromPanel.kind === 'node'
-        ? { node: fromPanel.index, connection: -1, pointed: false }
-        : { node: -1, connection: connections.findIndex(c => c.steps.includes(fromPanel.index)), pointed: false }
+        ? { node: fromPanel.index, connection: -1, pointed: false, keyed: false }
+        : { node: -1, connection: connections.findIndex(c => c.steps.includes(fromPanel.index)), pointed: false, keyed: false }
     }
 
     function drawNodes(route: Route, sim: ForceSimulation, unit: number, hover: Hover, ground: string) {
@@ -139,7 +150,8 @@ export function createRouteSketch(ctx: SketchContext) {
       p.cursor(dragging >= 0 ? 'grabbing' : hover.pointed ? 'grab' : p.ARROW)
       if (hover.node >= 0) {
         const node = route.nodes[hover.node]!
-        drawFooter(p, `${node.label}  ·  ${KIND_LABEL[node.kind]} (${SOURCE_LABEL[node.source]})  ·  klik om te openen`, TEXT_COLOR)
+        const action = hover.keyed ? 'pijltjes om te verplaatsen, Enter om te openen, Esc om los te laten' : 'klik om te openen'
+        drawFooter(p, `${node.label}  ·  ${KIND_LABEL[node.kind]} (${SOURCE_LABEL[node.source]})  ·  ${action}`, TEXT_COLOR)
       }
       else if (hover.connection >= 0) {
         const connection = connections[hover.connection]!
@@ -148,9 +160,12 @@ export function createRouteSketch(ctx: SketchContext) {
         drawFooter(p, `${via}${HOP_LABEL[step.hop]}  ·  gewicht ${stepWeight(step).toFixed(2)}  ·  ${sharedByLabel(step.hubWorks)}`, TEXT_COLOR)
       }
       else {
-        drawFooter(p, ctx.overlay.value
-          ? 'Semantic Overlay: simulatie gepauzeerd · sleep knopen om de labels te ordenen'
-          : `${route.hops} stappen · wijs een knoop of verbinding aan, sleep een knoop of klik om hem te openen`, MUTED_COLOR)
+        const focused = document.activeElement === (p.drawingContext.canvas as HTMLCanvasElement).parentElement
+        drawFooter(p, focused
+          ? 'Toetsenbord: kies een knoop met 1–9 of N/P, verplaats hem met de pijltjes'
+          : ctx.overlay.value
+            ? 'Semantic Overlay: simulatie gepauzeerd · sleep knopen om de labels te ordenen'
+            : `${route.hops} stappen · wijs een knoop of verbinding aan, sleep een knoop of klik om hem te openen`, MUTED_COLOR)
       }
     }
 
@@ -203,6 +218,9 @@ export function createRouteSketch(ctx: SketchContext) {
     p.mousePressed = () => {
       // p5 reports presses anywhere on the page.
       if (!scene.simulation || !mouseOnCanvas()) return
+      const keyed = scene.simulation.nodes[ctx.selected.value]
+      if (keyed) keyed.pinned = false
+      ctx.selected.value = -1
       dragging = nodeAt(p.mouseX, p.mouseY)
       if (dragging < 0) return
       ctx.holding.value = false

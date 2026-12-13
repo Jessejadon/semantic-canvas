@@ -16,11 +16,22 @@ const block = ref<HTMLElement | null>(null)
 const container = ref<HTMLElement | null>(null)
 
 const { expanded, toggle: toggleExpanded } = useExpandedView(block)
-const { overlay, panelHighlight, canvasHighlight, compositionChanged, restoreComposition } = useRouteCanvas(container, {
+const {
+  overlay, selected, panelHighlight, canvasHighlight, compositionChanged, restoreComposition, onKeydown, releaseSelection,
+} = useRouteCanvas(container, {
   route: () => props.route,
   positions: () => props.positions,
   fill: expanded,
   onReady: api => emit('ready', api),
+})
+
+const instructionsId = useId()
+const description = computed(() => props.route.nodes
+  .map((node, i) => i === 0 ? node.label : `via ${HOP_LABEL[props.route.steps[i - 1]!.hop]} naar ${node.label}`)
+  .join(', '))
+const announcement = computed(() => {
+  const node = props.route.nodes[selected.value]
+  return node ? `Knoop ${selected.value + 1} van ${props.route.nodes.length}: ${node.label}, ${KIND_LABEL[node.kind]}` : ''
 })
 
 const toolbarCredits = computed(() => props.credits && !expanded.value ? photoCreditsOf(props.route) : [])
@@ -39,9 +50,27 @@ const toolbarCredits = computed(() => props.credits && !expanded.value ? photoCr
       <div
         ref="container"
         class="semantic-canvas"
-        role="img"
-        :aria-label="`Semantisch canvas: ${props.route.nodes.map(n => n.label).join(' → ')}`"
+        role="group"
+        aria-roledescription="canvas"
+        tabindex="0"
+        :aria-label="`Semantisch canvas: ${description}`"
+        :aria-describedby="instructionsId"
+        @keydown="onKeydown"
+        @blur="releaseSelection"
       />
+      <p
+        :id="instructionsId"
+        class="visually-hidden"
+      >
+        Kies een knoop met de cijfertoetsen of met N en P en verplaats hem met de pijltjes, met Shift in grotere stappen.
+        Enter opent de pagina van de knoop, Escape laat hem los.
+      </p>
+      <p
+        class="visually-hidden"
+        aria-live="polite"
+      >
+        {{ announcement }}
+      </p>
       <RoutePanel
         v-if="expanded"
         :route="props.route"

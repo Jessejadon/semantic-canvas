@@ -28,15 +28,17 @@ const source = ref('')
         Stuur
       </AppButton>
     </div>
-    <HintText v-if="state === 'accepted'">
-      Ontvangen; je reactie verschijnt na de controle.
-    </HintText>
-    <HintText
-      v-else-if="state === 'error'"
-      error
-    >
-      {{ error }}
-    </HintText>
+    <div aria-live="polite">
+      <HintText v-if="state === 'accepted'">
+        Ontvangen; je reactie verschijnt na de controle.
+      </HintText>
+      <HintText
+        v-else-if="state === 'error'"
+        error
+      >
+        {{ error }}
+      </HintText>
+    </div>
   </form>
 </template>
 

@@ -3,6 +3,7 @@ import type { Ref } from 'vue'
 import type { NodePosition } from '#shared/types/artwork'
 import type { Route } from '#shared/types/route'
 import { canvasSize, compositionOf, placeComposition } from '~/utils/canvas/layout'
+import { createCanvasKeys } from '~/utils/canvas/keyboard'
 import { createRouteSketch } from '~/utils/canvas/sketch'
 import type { CanvasApi, CanvasHighlight, PanelHighlight } from '~/utils/canvas/types'
 
@@ -19,6 +20,7 @@ export function useRouteCanvas(container: Ref<HTMLElement | null>, options: Opti
   const overlay = ref(false)
   /** A saved composition is shown untouched: resizing scales it, but the physics stay off. */
   const holding = ref(false)
+  const selected = ref(-1)
   const panelHighlight = ref<PanelHighlight>(null)
   const canvasHighlight = shallowRef<CanvasHighlight>({ nodes: [], steps: [] })
 
@@ -34,9 +36,11 @@ export function useRouteCanvas(container: Ref<HTMLElement | null>, options: Opti
     size: () => canvasSize(container.value, options.fill.value),
     overlay,
     holding,
+    selected,
     panelHighlight,
     canvasHighlight,
   })
+  const keys = createCanvasKeys({ route: options.route, scene, selected, holding })
   let instance: p5 | undefined
   let resizeObserver: ResizeObserver | undefined
   let disposed = false
@@ -93,5 +97,14 @@ export function useRouteCanvas(container: Ref<HTMLElement | null>, options: Opti
     instance?.remove()
   })
 
-  return { overlay, panelHighlight, canvasHighlight, compositionChanged, restoreComposition }
+  return {
+    overlay,
+    selected,
+    panelHighlight,
+    canvasHighlight,
+    compositionChanged,
+    restoreComposition,
+    onKeydown: keys.onKeydown,
+    releaseSelection: keys.release,
+  }
 }

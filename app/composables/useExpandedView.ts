@@ -1,5 +1,7 @@
 import type { Ref } from 'vue'
 
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), summary, [tabindex]:not([tabindex="-1"])'
+
 /** Lets `target` fill the window: true fullscreen where the browser allows it, a fixed layout otherwise. */
 export function useExpandedView(target: Ref<HTMLElement | null>) {
   const expanded = ref(false)
@@ -28,7 +30,27 @@ export function useExpandedView(target: Ref<HTMLElement | null>) {
     if (!document.fullscreenElement && expanded.value) collapse()
   }
   const onKeydown = (event: KeyboardEvent) => {
-    if (event.key === 'Escape' && expanded.value) collapse()
+    if (!expanded.value) return
+    if (event.key === 'Escape') collapse()
+    else if (event.key === 'Tab') keepFocusInside(event)
+  }
+
+  // The expanded view is a modal dialog: Tab cycles through its own controls only.
+  function keepFocusInside(event: KeyboardEvent) {
+    const focusable = [...target.value?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []]
+      .filter(el => el.offsetParent !== null || el === document.activeElement)
+    const first = focusable[0]
+    const last = focusable.at(-1)
+    if (!first || !last) return
+    const inside = target.value?.contains(document.activeElement)
+    if (event.shiftKey && (document.activeElement === first || !inside)) {
+      event.preventDefault()
+      last.focus()
+    }
+    else if (!event.shiftKey && (document.activeElement === last || !inside)) {
+      event.preventDefault()
+      first.focus()
+    }
   }
 
   onMounted(() => {

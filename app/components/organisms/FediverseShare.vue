@@ -9,12 +9,24 @@ const props = defineProps<{
 const { share, sharing, error, shareNow } = useArtworkShare(toRef(props, 'artworkId'), toRef(props, 'initial'))
 const bot = `@bot@${new URL(useRuntimeConfig().public.siteUrl).host}`
 const mention = ref('')
+
+// The share button disappears on success: move focus to the result so keyboard and screen reader users aren't lost.
+const result = ref<{ $el: HTMLElement } | null>(null)
+async function submit() {
+  await shareNow(mention.value)
+  if (!share.value) return
+  await nextTick()
+  result.value?.$el.focus()
+}
 </script>
 
 <template>
   <div class="fediverse-share">
     <template v-if="share">
-      <HintText>
+      <HintText
+        ref="result"
+        tabindex="-1"
+      >
         <Icon name="lucide:check" /> Gedeeld door {{ bot }}
       </HintText>
       <IconLink
@@ -36,7 +48,7 @@ const mention = ref('')
     <form
       v-else
       class="share-form"
-      @submit.prevent="shareNow(mention)"
+      @submit.prevent="submit"
     >
       <AppButton
         type="submit"

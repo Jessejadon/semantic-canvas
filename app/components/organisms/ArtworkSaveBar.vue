@@ -21,6 +21,15 @@ const ICON: Record<ArtworkSaveState, string> = {
   saved: 'lucide:check',
   error: 'lucide:image-down',
 }
+
+// The disabled button drops keyboard focus: hand it to the new link instead.
+const pageLink = ref<{ $el: HTMLElement } | null>(null)
+watch(() => props.state, async (state) => {
+  const active = document.activeElement as HTMLButtonElement | null
+  if (state !== 'saved' || (active && active !== document.body && !active.disabled)) return
+  await nextTick()
+  pageLink.value?.$el.focus()
+})
 </script>
 
 <template>
@@ -32,8 +41,13 @@ const ICON: Record<ArtworkSaveState, string> = {
     >
       {{ LABEL[props.state] }}
     </AppButton>
+    <span
+      class="visually-hidden"
+      aria-live="polite"
+    >{{ props.state === 'saved' ? 'Kunstwerk opgeslagen.' : '' }}</span>
     <IconLink
       v-if="props.state === 'saved' && props.page"
+      ref="pageLink"
       :to="props.page"
       trailing-icon="lucide:arrow-right"
       class="artwork-link"

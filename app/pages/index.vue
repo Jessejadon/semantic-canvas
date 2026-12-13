@@ -36,7 +36,9 @@ function openPair(pair: SavedPair) {
       class="status"
       role="status"
     >
-      Route zoeken in {{ SOURCE_NAME[source] }}… {{ elapsed.toFixed(1) }} s
+      Route zoeken in {{ SOURCE_NAME[source] }}…
+      <!-- A live region: the ticking seconds would be read out ten times a second. -->
+      <span aria-hidden="true">{{ elapsed.toFixed(1) }} s</span>
     </p>
 
     <RouteFailure
